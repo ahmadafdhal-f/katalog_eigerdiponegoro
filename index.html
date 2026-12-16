@@ -30,6 +30,41 @@
       background-size: 200% 100%;
       animation: shimmer 1.4s infinite;
     }
+    @keyframes promoMarquee {
+      0% { transform: translate3d(0, 0, 0); }
+      100% { transform: translate3d(-50%, 0, 0); }
+    }
+    .promo-marquee-viewport {
+      overflow: hidden;
+      width: 100%;
+      position: relative;
+      -webkit-mask-image: linear-gradient(to right, transparent 0%, black 20px, black calc(100% - 20px), transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0%, black 20px, black calc(100% - 20px), transparent 100%);
+    }
+    .promo-marquee-track {
+      display: flex;
+      align-items: center;
+      width: max-content;
+      will-change: transform;
+      animation: promoMarquee var(--marquee-duration, 28s) linear infinite;
+    }
+    .promo-marquee-viewport:hover .promo-marquee-track,
+    .promo-marquee-viewport:active .promo-marquee-track,
+    .promo-marquee-viewport.is-paused .promo-marquee-track {
+      animation-play-state: paused;
+    }
+    .promo-marquee-group {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding-right: 0.75rem;
+      flex-shrink: 0;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .promo-marquee-track {
+        animation: none;
+      }
+    }
   </style>
 </head>
 <body class="text-slate-800 pb-16">
@@ -126,9 +161,15 @@
     </div>
   </header>
 
-  <!-- BANNER CASHBACK & EXTRA MEMBER AKTIF -->
-  <div id="cashbackBanner" class="hidden bg-gradient-to-r from-orange-500 to-amber-500 text-white">
-    <div class="max-w-7xl mx-auto px-3 sm:px-5 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs sm:text-sm font-medium" id="cashbackBannerContent"></div>
+  <!-- BANNER CASHBACK & EXTRA MEMBER AKTIF (RUNNING TEXT) -->
+  <div id="cashbackBanner" class="hidden bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-xs">
+    <div class="max-w-7xl mx-auto px-2 sm:px-4 py-2">
+      <div class="promo-marquee-viewport text-xs sm:text-sm font-medium cursor-pointer"
+        onclick="this.classList.toggle('is-paused')"
+        title="Ketuk untuk jeda / lanjutkan teks berjalan">
+        <div id="cashbackBannerContent" class="promo-marquee-track"></div>
+      </div>
+    </div>
   </div>
 
   <!-- MAIN CONTAINER -->
@@ -1861,21 +1902,29 @@
       }
 
       banner.classList.remove('hidden');
-      let html = '';
+      let pillsHtml = '';
 
       if (hasReg) {
-        html += cashbackRules.map(function(r) {
-          return '<span class="px-2.5 py-0.5 rounded-full bg-white/20 whitespace-nowrap">🎁 <strong>' + escapeHtml(r.name) + '</strong>: Min. belanja ' + formatRp(r.minReq) + ' hemat <strong>' + formatRp(r.val1) + '</strong></span>';
+        pillsHtml += cashbackRules.map(function(r) {
+          return '<span class="px-3 py-0.5 rounded-full bg-white/20 whitespace-nowrap shrink-0">🎁 <strong>' + escapeHtml(r.name) + '</strong>: Min. belanja ' + formatRp(r.minReq) + ' hemat <strong>' + formatRp(r.val1) + '</strong></span>';
         }).join('');
       }
 
       if (hasMem) {
-        html += memberCashbackRules.map(function(r) {
-          return '<span class="px-2.5 py-0.5 rounded-full bg-amber-950/35 border border-amber-200/40 whitespace-nowrap">👑 <strong>Member Eiger (' + escapeHtml(r.name) + ')</strong>: Min. ' + formatRp(r.minReq) + ' ekstra hemat <strong>+' + formatRp(r.val1) + '</strong></span>';
+        pillsHtml += memberCashbackRules.map(function(r) {
+          return '<span class="px-3 py-0.5 rounded-full bg-amber-950/35 border border-amber-200/40 whitespace-nowrap shrink-0">👑 <strong>Member Eiger (' + escapeHtml(r.name) + ')</strong>: Min. ' + formatRp(r.minReq) + ' ekstra hemat <strong>+' + formatRp(r.val1) + '</strong></span>';
         }).join('');
       }
 
-      content.innerHTML = html;
+      const totalRules = (cashbackRules ? cashbackRules.length : 0) + (memberCashbackRules ? memberCashbackRules.length : 0);
+      const groupInner = totalRules < 3 ? (pillsHtml + pillsHtml) : pillsHtml;
+
+      content.innerHTML =
+        '<div class="promo-marquee-group">' + groupInner + '</div>' +
+        '<div class="promo-marquee-group" aria-hidden="true">' + groupInner + '</div>';
+
+      const durationSec = Math.max(22, Math.min(45, (totalRules < 3 ? totalRules * 2 : totalRules) * 7));
+      content.style.setProperty('--marquee-duration', durationSec + 's');
     }
 
     // ================= MODAL DETAIL PRODUK =================
