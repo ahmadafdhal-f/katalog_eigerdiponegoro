@@ -126,7 +126,7 @@
     </div>
   </header>
 
-  <!-- BANNER CASHBACK AKTIF -->
+  <!-- BANNER CASHBACK & EXTRA MEMBER AKTIF -->
   <div id="cashbackBanner" class="hidden bg-gradient-to-r from-orange-500 to-amber-500 text-white">
     <div class="max-w-7xl mx-auto px-3 sm:px-5 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs sm:text-sm font-medium" id="cashbackBannerContent"></div>
   </div>
@@ -472,13 +472,13 @@
     </div>
   </div>
 
-  <!-- DRAWER KERANJANG & SIMULASI PROMO -->
+  <!-- DRAWER KERANJANG & SIMULASI PROMO (DENGAN TOGGLE MEMBER EIGER) -->
   <div id="cartDrawer" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-xs flex justify-end">
     <div class="bg-white w-full max-w-md h-full flex flex-col shadow-2xl">
       <div class="px-4 py-3.5 bg-navy text-white flex items-center justify-between shrink-0">
         <div>
           <h3 class="font-bold text-base">Keranjang Belanja</h3>
-          <p class="text-[11px] text-slate-300">Otomatis hitung DISC 30%/50%, DCNP &amp; Cashback</p>
+          <p class="text-[11px] text-slate-300">Otomatis hitung DISC 30%/50%, DCNP, Cashback &amp; Member</p>
         </div>
         <button type="button" onclick="toggleCart(false)" class="p-1.5 rounded-lg hover:bg-white/20">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -490,7 +490,25 @@
       <div id="cartItemsContainer" class="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50"></div>
 
       <div id="cartFooter" class="border-t border-slate-200 bg-white p-4 space-y-2.5 shrink-0">
+        <!-- SAKLAR TOGGLE MEMBER EIGER -->
+        <div id="memberToggleCard" onclick="toggleEigerMember()"
+          class="hidden cursor-pointer select-none rounded-xl border border-amber-300 bg-amber-50/80 p-3 transition flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-sm">👑</span>
+              <span id="memberToggleTitle" class="text-xs sm:text-sm font-extrabold text-slate-800">Saya Member Eiger</span>
+            </div>
+            <p id="memberToggleDesc" class="text-[11px] text-slate-600 mt-0.5 leading-snug">Aktifkan untuk ekstra potongan Member Eiger!</p>
+          </div>
+          <button type="button" id="memberSwitchBtn" role="switch" aria-checked="false"
+            class="relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent bg-slate-300 transition-colors duration-200 focus:outline-none">
+            <span id="memberSwitchKnob"
+              class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 translate-x-0"></span>
+          </button>
+        </div>
+
         <div id="cartPromoHints" class="space-y-1.5"></div>
+
         <div class="space-y-1 text-xs sm:text-sm">
           <div class="flex justify-between text-slate-500">
             <span>Total Before</span>
@@ -503,6 +521,10 @@
           <div class="hidden flex justify-between text-orange-600 font-semibold" id="rowCashback">
             <span id="labelCashback">Cashback</span>
             <span id="sumCashback">-Rp 0</span>
+          </div>
+          <div class="hidden flex justify-between text-amber-700 font-semibold" id="rowMemberCashback">
+            <span id="labelMemberCashback">Extra Member Eiger</span>
+            <span id="sumMemberCashback">-Rp 0</span>
           </div>
           <div class="flex justify-between text-base font-extrabold text-navy pt-1.5 border-t border-slate-200">
             <span>Estimasi Total After Diskon</span>
@@ -527,7 +549,7 @@
 
   <script>
     // ================= KONFIGURASI BACKEND =================
-    // Jika di-host di Netlify Drop / GitHub Pages, tempel URL Web App Apps Script (.../exec) di bawah ini:
+    // Jika di-host di GitHub Pages / Netlify Drop, tempel URL Web App Apps Script (.../exec) di bawah ini:
     const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyUFj7ncpXzrwf_2D1fOlhXzYweRpXSj0Dz2YiU9G3DX2AXzp8ulg1uTmg4fnWeL3WZZw/exec';
 
     const WA_PHONE = '6281120011470';
@@ -540,6 +562,7 @@
     let categoryTree = {};
     let productClasses = [];
     let cashbackRules = [];
+    let memberCashbackRules = [];
     let currentPage = 1;
     let activePromoFilter = 'ALL';
 
@@ -556,6 +579,7 @@
     const skuCache = {};
 
     let cart = [];
+    let isEigerMember = false;
     let adminSession = null;
     let viewMode = 'customer';
 
@@ -595,7 +619,7 @@
       }
     });
 
-    // ================= UNIFIED BACKEND BRIDGE (GAS + NETLIFY / GITHUB PAGES) =================
+    // ================= UNIFIED BACKEND BRIDGE (GAS + GITHUB PAGES / NETLIFY) =================
     function hasGasRuntime() {
       return typeof google !== 'undefined' && google.script && google.script.run;
     }
@@ -1346,6 +1370,7 @@
           categoryTree = res.categoryTree || {};
           productClasses = res.productClasses || [];
           cashbackRules = res.cashbackRules || [];
+          memberCashbackRules = res.memberCashbackRules || [];
 
           populateCategoryDropdowns();
           renderCashbackBanner();
@@ -1827,14 +1852,30 @@
     function renderCashbackBanner() {
       const banner = document.getElementById('cashbackBanner');
       const content = document.getElementById('cashbackBannerContent');
-      if (!cashbackRules || cashbackRules.length === 0) {
+      const hasReg = cashbackRules && cashbackRules.length > 0;
+      const hasMem = memberCashbackRules && memberCashbackRules.length > 0;
+
+      if (!hasReg && !hasMem) {
         banner.classList.add('hidden');
         return;
       }
+
       banner.classList.remove('hidden');
-      content.innerHTML = cashbackRules.map(function(r) {
-        return '<span class="px-2.5 py-0.5 rounded-full bg-white/20 whitespace-nowrap">🎁 <strong>' + escapeHtml(r.name) + '</strong>: Min. belanja ' + formatRp(r.minReq) + ' hemat ' + formatRp(r.val1) + '</span>';
-      }).join('');
+      let html = '';
+
+      if (hasReg) {
+        html += cashbackRules.map(function(r) {
+          return '<span class="px-2.5 py-0.5 rounded-full bg-white/20 whitespace-nowrap">🎁 <strong>' + escapeHtml(r.name) + '</strong>: Min. belanja ' + formatRp(r.minReq) + ' hemat <strong>' + formatRp(r.val1) + '</strong></span>';
+        }).join('');
+      }
+
+      if (hasMem) {
+        html += memberCashbackRules.map(function(r) {
+          return '<span class="px-2.5 py-0.5 rounded-full bg-amber-950/35 border border-amber-200/40 whitespace-nowrap">👑 <strong>Member Eiger (' + escapeHtml(r.name) + ')</strong>: Min. ' + formatRp(r.minReq) + ' ekstra hemat <strong>+' + formatRp(r.val1) + '</strong></span>';
+        }).join('');
+      }
+
+      content.innerHTML = html;
     }
 
     // ================= MODAL DETAIL PRODUK =================
@@ -2177,18 +2218,32 @@
         });
     }
 
-    // ================= KERANJANG & KALKULASI PROMO =================
+    // ================= KERANJANG, MEMBER TOGGLE & KALKULASI PROMO =================
     function restoreCart() {
       try {
         const saved = localStorage.getItem('eiger_diponegoro_cart');
         if (saved) cart = JSON.parse(saved);
-      } catch (e) { cart = []; }
+        isEigerMember = localStorage.getItem('eiger_diponegoro_member') === 'true';
+      } catch (e) {
+        cart = [];
+        isEigerMember = false;
+      }
       updateCartBadge();
     }
 
     function saveCart() {
-      try { localStorage.setItem('eiger_diponegoro_cart', JSON.stringify(cart)); } catch (e) {}
+      try {
+        localStorage.setItem('eiger_diponegoro_cart', JSON.stringify(cart));
+        localStorage.setItem('eiger_diponegoro_member', isEigerMember ? 'true' : 'false');
+      } catch (e) {}
       updateCartBadge();
+    }
+
+    function toggleEigerMember() {
+      isEigerMember = !isEigerMember;
+      saveCart();
+      renderCart();
+      showToast(isEigerMember ? 'Mode Member Eiger aktif!' : 'Mode Member Eiger dinonaktifkan.');
     }
 
     function updateCartBadge() {
@@ -2232,6 +2287,35 @@
       drawer.classList.toggle('hidden', !open);
       document.body.classList.toggle('overflow-hidden', open);
       if (open) renderCart();
+    }
+
+    function evaluateCashbackTier(rulesList, lines) {
+      let applied = null;
+      let nextUpsell = null;
+
+      for (let i = 0; i < rulesList.length; i++) {
+        const r = rulesList[i];
+        let eligibleTotal = 0;
+        lines.forEach(function(l) {
+          const it = l.item;
+          const tags = [it.catLv3, it.catLv4, it.sohLv3, it.sohLv4, it.productClass, it.generic, it.key];
+          const matchTarget = r.targets.includes('ALL') || r.targets.some(function(t) { return tags.includes(t); });
+          if (!matchTarget) return;
+          if (r.normalOnly && it.promoType !== 'NORMAL') return;
+          eligibleTotal += l.lineTotal;
+        });
+
+        if (!applied && eligibleTotal >= r.minReq) {
+          applied = { name: r.name, amount: r.val1, minReq: r.minReq, normalOnly: r.normalOnly };
+        } else if (eligibleTotal > 0 && eligibleTotal < r.minReq) {
+          const gap = r.minReq - eligibleTotal;
+          if (!nextUpsell || gap < nextUpsell.gap) {
+            nextUpsell = { name: r.name, amount: r.val1, minReq: r.minReq, gap: gap, normalOnly: r.normalOnly };
+          }
+        }
+      }
+
+      return { applied: applied, nextUpsell: nextUpsell };
     }
 
     function calculateCartTotals() {
@@ -2291,39 +2375,38 @@
         });
       });
 
-      let appliedCashback = null;
-      let nextUpsell = null;
+      const regEval = evaluateCashbackTier(cashbackRules, lines);
+      const memEval = evaluateCashbackTier(memberCashbackRules, lines);
 
-      for (let i = 0; i < cashbackRules.length; i++) {
-        const r = cashbackRules[i];
-        let eligibleTotal = 0;
-        lines.forEach(function(l) {
-          const it = l.item;
-          const tags = [it.catLv3, it.catLv4, it.sohLv3, it.sohLv4, it.productClass, it.generic, it.key];
-          const matchTarget = r.targets.includes('ALL') || r.targets.some(function(t) { return tags.includes(t); });
-          if (!matchTarget) return;
-          if (r.normalOnly && it.promoType !== 'NORMAL') return;
-          eligibleTotal += l.lineTotal;
-        });
+      const appliedCashback = regEval.applied;
+      const qualifiedMemberCashback = memEval.applied;
+      const appliedMemberCashback = isEigerMember ? qualifiedMemberCashback : null;
 
-        if (!appliedCashback && eligibleTotal >= r.minReq) {
-          appliedCashback = { name: r.name, amount: r.val1, minReq: r.minReq };
-        } else if (eligibleTotal > 0 && eligibleTotal < r.minReq) {
-          const gap = r.minReq - eligibleTotal;
-          if (!nextUpsell || gap < nextUpsell.gap) {
-            nextUpsell = { name: r.name, amount: r.val1, gap: gap, normalOnly: r.normalOnly };
-          }
+      // Notifikasi Upselling Bertingkat (Menggabungkan info Cashback Reguler + Extra Member jika relevan)
+      const nextReg = regEval.nextUpsell;
+      const nextMem = memEval.nextUpsell;
+
+      if (nextReg && (!appliedCashback || nextReg.amount > appliedCashback.amount)) {
+        const noteNormal = nextReg.normalOnly ? ' (produk harga normal)' : '';
+        const pairedMem = (nextMem && nextMem.minReq === nextReg.minReq) ? nextMem : null;
+
+        if (isEigerMember && pairedMem) {
+          const combinedBenefit = nextReg.amount + pairedMem.amount;
+          hints.push('Tambah belanja ' + formatRp(nextReg.gap) + ' lagi' + noteNormal + ' untuk naik ke ' + nextReg.name + ' (' + formatRp(nextReg.amount) + ') + ' + pairedMem.name + ' (' + formatRp(pairedMem.amount) + ') — Total hemat ' + formatRp(combinedBenefit) + '!');
+        } else if (!isEigerMember && pairedMem) {
+          hints.push('Tambah belanja ' + formatRp(nextReg.gap) + ' lagi' + noteNormal + ' untuk dapat ' + nextReg.name + ' (' + formatRp(nextReg.amount) + ') + ekstra ' + formatRp(pairedMem.amount) + ' jika Member Eiger!');
+        } else {
+          hints.push('Tambah belanja ' + formatRp(nextReg.gap) + ' lagi' + noteNormal + ' untuk dapat ' + nextReg.name + ' (' + formatRp(nextReg.amount) + ')!');
         }
-      }
-
-      if (nextUpsell && (!appliedCashback || nextUpsell.amount > appliedCashback.amount)) {
-        const noteNormal = nextUpsell.normalOnly ? ' (produk harga normal)' : '';
-        hints.push('Tambah belanja ' + formatRp(nextUpsell.gap) + ' lagi' + noteNormal + ' untuk dapat ' + nextUpsell.name + ' (' + formatRp(nextUpsell.amount) + ')!');
+      } else if (isEigerMember && nextMem && (!qualifiedMemberCashback || nextMem.amount > qualifiedMemberCashback.amount)) {
+        const noteNormal = nextMem.normalOnly ? ' (produk harga normal)' : '';
+        hints.push('Tambah belanja ' + formatRp(nextMem.gap) + ' lagi' + noteNormal + ' untuk dapat Extra Member ' + nextMem.name + ' (+' + formatRp(nextMem.amount) + ')!');
       }
 
       const itemDiscTotal = Math.max(0, subtotalNormal - subtotalAfterItemDisc);
       const cashbackAmount = appliedCashback ? appliedCashback.amount : 0;
-      const grandTotal = Math.max(0, subtotalAfterItemDisc - cashbackAmount);
+      const memberCashbackAmount = appliedMemberCashback ? appliedMemberCashback.amount : 0;
+      const grandTotal = Math.max(0, subtotalAfterItemDisc - cashbackAmount - memberCashbackAmount);
 
       return {
         lines: lines,
@@ -2331,9 +2414,58 @@
         itemDiscTotal: itemDiscTotal,
         appliedCashback: appliedCashback,
         cashbackAmount: cashbackAmount,
+        qualifiedMemberCashback: qualifiedMemberCashback,
+        appliedMemberCashback: appliedMemberCashback,
+        memberCashbackAmount: memberCashbackAmount,
         grandTotal: grandTotal,
         hints: hints
       };
+    }
+
+    function updateMemberToggleUI(calc) {
+      const card = document.getElementById('memberToggleCard');
+      if (!card) return;
+
+      const hasMemberPromo = memberCashbackRules && memberCashbackRules.length > 0;
+      if (!hasMemberPromo || calc.lines.length === 0) {
+        card.classList.add('hidden');
+        return;
+      }
+
+      card.classList.remove('hidden');
+      const titleEl = document.getElementById('memberToggleTitle');
+      const descEl = document.getElementById('memberToggleDesc');
+      const btn = document.getElementById('memberSwitchBtn');
+      const knob = document.getElementById('memberSwitchKnob');
+
+      btn.setAttribute('aria-checked', isEigerMember ? 'true' : 'false');
+
+      if (isEigerMember) {
+        card.className = 'cursor-pointer select-none rounded-xl border border-emerald-400 bg-emerald-50 p-3 transition flex items-center justify-between gap-3';
+        btn.className = 'relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent bg-emerald-600 transition-colors duration-200 focus:outline-none';
+        knob.className = 'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 translate-x-5';
+        titleEl.textContent = 'Member Eiger Aktif';
+
+        if (calc.appliedMemberCashback) {
+          descEl.textContent = 'Extra cashback +' + formatRp(calc.appliedMemberCashback.amount) + ' diterapkan! Siapkan no. HP member saat chat Admin.';
+        } else {
+          const minRule = memberCashbackRules[memberCashbackRules.length - 1];
+          descEl.textContent = 'Extra cashback aktif mulai min. belanja ' + formatRp(minRule.minReq) + '. Siapkan no. HP member saat chat Admin.';
+        }
+      } else {
+        card.className = 'cursor-pointer select-none rounded-xl border border-amber-300 bg-amber-50/80 p-3 transition flex items-center justify-between gap-3';
+        btn.className = 'relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent bg-slate-300 transition-colors duration-200 focus:outline-none';
+        knob.className = 'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 translate-x-0';
+        titleEl.textContent = 'Saya Member Eiger';
+
+        if (calc.qualifiedMemberCashback) {
+          descEl.textContent = 'Aktifkan untuk ekstra potongan +' + formatRp(calc.qualifiedMemberCashback.amount) + '!';
+        } else {
+          const maxRule = memberCashbackRules[0];
+          const minRule = memberCashbackRules[memberCashbackRules.length - 1];
+          descEl.textContent = 'Aktifkan untuk ekstra cashback hingga +' + formatRp(maxRule.val1) + ' (min. belanja ' + formatRp(minRule.minReq) + ').';
+        }
+      }
     }
 
     function renderCart() {
@@ -2378,6 +2510,8 @@
         }).join('');
       }
 
+      updateMemberToggleUI(calc);
+
       document.getElementById('cartPromoHints').innerHTML = calc.hints.map(function(h) {
         return '<div class="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">💡 ' + escapeHtml(h) + '</div>';
       }).join('');
@@ -2393,6 +2527,15 @@
         document.getElementById('sumCashback').textContent = '-' + formatRp(calc.cashbackAmount);
       } else {
         cbRow.classList.add('hidden');
+      }
+
+      const memCbRow = document.getElementById('rowMemberCashback');
+      if (calc.appliedMemberCashback) {
+        memCbRow.classList.remove('hidden');
+        document.getElementById('labelMemberCashback').textContent = 'Extra Member Eiger (' + calc.appliedMemberCashback.name + ')';
+        document.getElementById('sumMemberCashback').textContent = '-' + formatRp(calc.memberCashbackAmount);
+      } else {
+        memCbRow.classList.add('hidden');
       }
 
       document.getElementById('sumFinal').textContent = formatRp(calc.grandTotal);
@@ -2436,9 +2579,16 @@
         text += (i + 1) + '. ' + l.skuCode + ' - ' + l.displaySkuName + ' (' + l.qty + 'x @ ' + formatRp(l.unitPrice) + ') = ' + formatRp(l.lineTotal) + '\n';
       });
 
+      if (isEigerMember) {
+        text += '\nStatus Member: Member Eiger (siap kirim no. HP member)';
+      }
+
       text += '\nTotal Before: ' + formatRp(calc.subtotalNormal);
       if (calc.appliedCashback) {
         text += '\n' + calc.appliedCashback.name + ': -' + formatRp(calc.cashbackAmount);
+      }
+      if (calc.appliedMemberCashback) {
+        text += '\nExtra Member Eiger (' + calc.appliedMemberCashback.name + '): -' + formatRp(calc.memberCashbackAmount);
       }
       text += '\nEstimasi Total After Diskon: ' + formatRp(calc.grandTotal);
       text += '\napakah sudah sesuai?';
