@@ -592,6 +592,7 @@
     // ================= KONFIGURASI BACKEND =================
     // Jika di-host di GitHub Pages / Netlify Drop, tempel URL Web App Apps Script (.../exec) di bawah ini:
     const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyUFj7ncpXzrwf_2D1fOlhXzYweRpXSj0Dz2YiU9G3DX2AXzp8ulg1uTmg4fnWeL3WZZw/exec';
+    const FRONTEND_VERSION = 'V14';
 
     const WA_PHONE = '6281120011470';
     const POSTER_FOOTER_CONTACT = 'WhatsApp: 0811-2001-1470 | TikTok: @eigerdiponegoro_';
@@ -602,8 +603,23 @@
     let filteredItems = [];
     let categoryTree = {};
     let productClasses = [];
+    let allPromoRules = [];
     let cashbackRules = [];
     let memberCashbackRules = [];
+    let activeTimedDiscRules = [];
+    let upcomingPromoRules = [];
+    let currentPromoSignature = '';
+    let currentActiveWindowSignature = '';
+    let serverTimeOffsetMs = 0;
+    let promoTickerTimer = null;
+    let promoSyncTimer = null;
+    let lastPromoSyncAt = 0;
+    let syncStartedAt = 0;
+    let isSyncingPromos = false;
+    let hasLoggedSyncMismatch = false;
+    const PRELAUNCH_WINDOW_MS = 30 * 60 * 1000; // Countdown muncul 30 menit sebelum promo berlaku
+    const PROMO_AUTOSYNC_INTERVAL_MS = 30 * 1000; // Auto-sync ringan tiap 30 detik saat tab aktif
+    const PROMO_SYNC_TIMEOUT_MS = 15000; // Pengaman timeout 15 detik agar auto-sync tidak pernah macet
     let currentPage = 1;
     let activePromoFilter = 'ALL';
 
@@ -636,6 +652,18 @@
       restoreCart();
       renderLoadingSkeleton();
       loadCatalog(false);
+      function triggerFocusSync() {
+        if (allItems.length === 0) return;
+        const now = Date.now();
+        if (now - lastPromoSyncAt >= 8000) {
+          syncPromosInBackground();
+        }
+        tickPromoCountdown();
+      }
+      document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible') triggerFocusSync();
+      });
+      window.addEventListener('focus', triggerFocusSync);
     });
 
     // Global Paste Listener (Ctrl+V) untuk upload screenshot langsung saat modal produk terbuka di Mode Admin
@@ -687,12 +715,41 @@
       loadCatalog(true);
     }
 
-    function callBackend(action, payload) {
+    function callBackend(action, payload, timeoutMs) {
       return new Promise(function(resolve, reject) {
+        let settled = false;
+        let timerId = null;
+        let controller = null;
+
+        const finishResolve = function(val) {
+          if (settled) return;
+          settled = true;
+          if (timerId) clearTimeout(timerId);
+          resolve(val);
+        };
+        const finishReject = function(err) {
+          if (settled) return;
+          settled = true;
+          if (timerId) clearTimeout(timerId);
+          reject(err);
+        };
+
+        if (timeoutMs && timeoutMs > 0) {
+          if (typeof AbortController !== 'undefined') {
+            controller = new AbortController();
+          }
+          timerId = setTimeout(function() {
+            if (controller) {
+              try { controller.abort(); } catch (e) {}
+            }
+            finishReject(new Error('TIMEOUT_' + action));
+          }, timeoutMs);
+        }
+
         if (hasGasRuntime()) {
           const runner = google.script.run
-            .withSuccessHandler(function(res) { resolve(res); })
-            .withFailureHandler(function(err) { reject(err); });
+            .withSuccessHandler(function(res) { finishResolve(res); })
+            .withFailureHandler(function(err) { finishReject(err); });
           if (payload === undefined) {
             runner[action]();
           } else {
@@ -703,15 +760,18 @@
 
         const apiUrl = getActiveApiUrl();
         if (!apiUrl) {
-          reject(new Error('MISSING_API_URL'));
+          finishReject(new Error('MISSING_API_URL'));
           return;
         }
 
-        fetch(apiUrl, {
+        const fetchOpts = {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action: action, payload: payload })
-        })
+        };
+        if (controller) fetchOpts.signal = controller.signal;
+
+        fetch(apiUrl, fetchOpts)
           .then(function(response) {
             if (!response.ok) {
               throw new Error('HTTP ' + response.status + ' saat menghubungi server.');
@@ -720,13 +780,13 @@
           })
           .then(function(data) {
             if (data && data.error) {
-              reject(new Error(data.error));
+              finishReject(new Error(data.error));
             } else {
-              resolve(data);
+              finishResolve(data);
             }
           })
           .catch(function(err) {
-            reject(err);
+            finishReject(err);
           });
       });
     }
@@ -1407,15 +1467,40 @@
             return;
           }
 
-          allItems = res.items || [];
+          allItems = (res.items || []).map(function(it) {
+            if (it.basePromoType === undefined) {
+              it.basePromoType = it.promoType || 'NORMAL';
+              it.basePromoGroupId = it.promoGroupId || '';
+              it.basePromoLabel = it.promoLabel || '';
+              it.baseMinQty = it.minQty || 1;
+              it.baseDisc1Pct = it.disc1Pct || 0;
+              it.baseDisc2Pct = it.disc2Pct || 0;
+              it.basePrice1 = it.price1 !== undefined ? it.price1 : it.normalPrice;
+              it.basePrice2 = it.price2 !== undefined ? it.price2 : it.normalPrice;
+            }
+            return it;
+          });
           categoryTree = res.categoryTree || {};
           productClasses = res.productClasses || [];
-          cashbackRules = res.cashbackRules || [];
-          memberCashbackRules = res.memberCashbackRules || [];
 
+          if (res.serverNowMs) {
+            serverTimeOffsetMs = res.serverNowMs - Date.now();
+          }
+
+          if (Array.isArray(res.promoRules)) {
+            allPromoRules = res.promoRules;
+            currentPromoSignature = res.promoSignature || JSON.stringify(allPromoRules);
+          } else {
+            allPromoRules = []
+              .concat((res.cashbackRules || []).map(function(r) { return Object.assign({ kind: 'CASHBACK', startDate: '', endDate: '', days: [], startMin: null, endMin: null, timeLabel: '' }, r); }))
+              .concat((res.memberCashbackRules || []).map(function(r) { return Object.assign({ kind: 'CASHBACK MEMBER', startDate: '', endDate: '', days: [], startMin: null, endMin: null, timeLabel: '' }, r); }));
+            currentPromoSignature = JSON.stringify(allPromoRules);
+          }
+
+          lastPromoSyncAt = Date.now();
           populateCategoryDropdowns();
-          renderCashbackBanner();
-          applyFiltersAndRender(true);
+          recomputeEffectivePromos({ resetPage: true, skipToast: true });
+          startPromoAutomation();
           if (forceRefresh) showToast('Data katalog & promo berhasil diperbarui!');
         })
         .catch(function(err) {
@@ -1890,40 +1975,385 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+    // ================= JADWAL PROMO WIB, COUNTDOWN & AUTO-SYNC =================
+    function getServerNowMs() {
+      return Date.now() + serverTimeOffsetMs;
+    }
+
+    function getWibParts(epochMs) {
+      const shifted = new Date(epochMs + 7 * 3600 * 1000);
+      const y = shifted.getUTCFullYear();
+      const m = shifted.getUTCMonth() + 1;
+      const d = shifted.getUTCDate();
+      const dow = shifted.getUTCDay();
+      const dateStr = y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+      return { y: y, m: m, d: d, dow: dow, dateStr: dateStr };
+    }
+
+    function addDaysDateStr(dateStr, deltaDays) {
+      const parts = dateStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
+      return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0') + '-' + String(dt.getUTCDate()).padStart(2, '0');
+    }
+
+    function getDowForDateStr(dateStr) {
+      const parts = dateStr.split('-').map(Number);
+      return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay();
+    }
+
+    function wibDateTimeToMs(dateStr, totalSec) {
+      const parts = dateStr.split('-').map(Number);
+      const midnightWibMs = Date.UTC(parts[0], parts[1] - 1, parts[2], 0, 0, 0) - (7 * 3600 * 1000);
+      return midnightWibMs + totalSec * 1000;
+    }
+
+    function isRuleDateAllowed(r, dateStr) {
+      if (r.startDate && dateStr < r.startDate) return false;
+      if (r.endDate && dateStr > r.endDate) return false;
+      if (r.days && r.days.length > 0) {
+        const dow = getDowForDateStr(dateStr);
+        if (r.days.indexOf(dow) === -1) return false;
+      }
+      return true;
+    }
+
+    function evaluateRuleWindow(r, nowMs) {
+      const todayStr = getWibParts(nowMs).dateStr;
+      const hasClock = (r.startMin !== null && r.startMin !== undefined && r.endMin !== null && r.endMin !== undefined);
+      const candidateDates = [addDaysDateStr(todayStr, -1), todayStr, addDaysDateStr(todayStr, 1)];
+      const intervals = [];
+
+      for (let i = 0; i < candidateDates.length; i++) {
+        const dStr = candidateDates[i];
+        if (!isRuleDateAllowed(r, dStr)) continue;
+        if (hasClock) {
+          const sMs = wibDateTimeToMs(dStr, r.startMin * 60);
+          const eMs = r.endMin > r.startMin
+            ? wibDateTimeToMs(dStr, r.endMin * 60)
+            : wibDateTimeToMs(addDaysDateStr(dStr, 1), r.endMin * 60);
+          intervals.push({ startMs: sMs, endMs: eMs });
+        } else {
+          intervals.push({ startMs: wibDateTimeToMs(dStr, 0), endMs: wibDateTimeToMs(dStr, 86400) });
+        }
+      }
+
+      const merged = [];
+      for (let i = 0; i < intervals.length; i++) {
+        const cur = intervals[i];
+        if (merged.length > 0 && merged[merged.length - 1].endMs === cur.startMs) {
+          merged[merged.length - 1].endMs = cur.endMs;
+        } else {
+          merged.push({ startMs: cur.startMs, endMs: cur.endMs });
+        }
+      }
+
+      for (let i = 0; i < merged.length; i++) {
+        const iv = merged[i];
+        if (nowMs >= iv.startMs && nowMs < iv.endMs) {
+          return { status: 'ACTIVE', startsAtMs: null, endsAtMs: hasClock ? iv.endMs : null, hasClock: hasClock };
+        }
+      }
+
+      let soonestStart = null;
+      for (let i = 0; i < merged.length; i++) {
+        const iv = merged[i];
+        const diff = iv.startMs - nowMs;
+        if (diff > 0 && diff <= PRELAUNCH_WINDOW_MS) {
+          if (soonestStart === null || iv.startMs < soonestStart) soonestStart = iv.startMs;
+        }
+      }
+
+      if (soonestStart !== null) {
+        return { status: 'UPCOMING', startsAtMs: soonestStart, endsAtMs: null, hasClock: hasClock };
+      }
+
+      return { status: 'INACTIVE', startsAtMs: null, endsAtMs: null, hasClock: hasClock };
+    }
+
+    function formatCountdown(targetMs, nowMs) {
+      const diffSec = Math.max(0, Math.ceil((targetMs - nowMs) / 1000));
+      const h = Math.floor(diffSec / 3600);
+      const m = Math.floor((diffSec % 3600) / 60);
+      const s = diffSec % 60;
+      const pad = function(n) { return n < 10 ? ('0' + n) : String(n); };
+      return h > 0 ? (pad(h) + ':' + pad(m) + ':' + pad(s)) : (pad(m) + ':' + pad(s));
+    }
+
+    function formatRuleBenefitBrief(r) {
+      if (r.kind === 'TIERED %') return 'Disc ' + r.val1 + '%/' + r.val2 + '%';
+      if (r.kind === 'CASHBACK') return 'Hemat ' + formatRp(r.val1);
+      if (r.kind === 'CASHBACK MEMBER' || r.kind === 'MEMBER CASHBACK') return 'Member +' + formatRp(r.val1);
+      return 'Disc ' + r.val1 + '%';
+    }
+
+    function buildItemCardPromoLabel(r) {
+      if (r.kind === 'TIERED %' || (r.val2 > 0 && r.val2 > r.val1)) return r.name;
+      if (r.name && r.name.indexOf('%') !== -1 && r.name.length <= 18) return r.name;
+      return /\d/.test(r.name) ? ('DISC ' + r.val1 + '%') : (r.name + ' ' + r.val1 + '%');
+    }
+
+    function applyActiveRulesToItem(it, activeItemRules) {
+      let promoType = it.basePromoType || 'NORMAL';
+      let promoGroupId = it.basePromoGroupId || '';
+      let promoLabel = it.basePromoLabel || '';
+      let minQty = it.baseMinQty || 1;
+      let disc1Pct = it.baseDisc1Pct || 0;
+      let disc2Pct = it.baseDisc2Pct || 0;
+      let price1 = it.basePrice1 !== undefined ? it.basePrice1 : it.normalPrice;
+      let price2 = it.basePrice2 !== undefined ? it.basePrice2 : it.normalPrice;
+      const normalPrice = it.normalPrice || 0;
+
+      if (normalPrice > 0 && activeItemRules.length > 0) {
+        const tagSet = new Set([it.generic, it.key, it.catLv3, it.catLv4, it.sohLv3, it.sohLv4, it.productClass].filter(Boolean));
+        for (let i = 0; i < activeItemRules.length; i++) {
+          const r = activeItemRules[i];
+          const matchTarget = r.targets.includes('ALL') || r.targets.some(function(t) { return tagSet.has(t); });
+          if (!matchTarget) continue;
+          if (r.normalOnly && promoType !== 'NORMAL') continue;
+
+          const maxRuleDisc = Math.max(r.val1 || 0, r.val2 || 0);
+          const currentMaxDisc = Math.max(disc1Pct, disc2Pct);
+          if (!r.normalOnly && maxRuleDisc <= currentMaxDisc) continue;
+
+          if (r.kind === 'TIERED %' || (r.val2 > 0 && r.val2 > r.val1)) {
+            promoType = 'TIERED';
+            promoGroupId = r.id;
+            promoLabel = r.name;
+            minQty = Math.max(2, r.minReq || 2);
+            disc1Pct = r.val1;
+            disc2Pct = r.val2;
+            price1 = Math.round(normalPrice * (1 - r.val1 / 100));
+            price2 = Math.round(normalPrice * (1 - r.val2 / 100));
+          } else {
+            promoType = 'SINGLE_DISC';
+            promoGroupId = r.id;
+            promoLabel = buildItemCardPromoLabel(r);
+            minQty = 1;
+            disc1Pct = r.val1;
+            disc2Pct = r.val1;
+            price1 = Math.round(normalPrice * (1 - r.val1 / 100));
+            price2 = price1;
+          }
+        }
+      }
+
+      it.promoType = promoType;
+      it.promoGroupId = promoGroupId;
+      it.promoLabel = promoLabel;
+      it.minQty = minQty;
+      it.disc1Pct = disc1Pct;
+      it.disc2Pct = disc2Pct;
+      it.price1 = price1;
+      it.price2 = price2;
+    }
+
+    function recomputeEffectivePromos(opts) {
+      opts = opts || {};
+      const nowMs = getServerNowMs();
+      const activeRules = [];
+      const upcoming = [];
+      const sigParts = [];
+
+      for (let i = 0; i < allPromoRules.length; i++) {
+        const r = allPromoRules[i];
+        const ev = evaluateRuleWindow(r, nowMs);
+        sigParts.push(r.id + ':' + ev.status);
+        if (ev.status === 'ACTIVE') {
+          activeRules.push(Object.assign({}, r, { _endsAtMs: ev.endsAtMs, _hasClock: ev.hasClock }));
+        } else if (ev.status === 'UPCOMING') {
+          upcoming.push(Object.assign({}, r, { _startsAtMs: ev.startsAtMs }));
+        }
+      }
+
+      const prevSig = currentActiveWindowSignature;
+      currentActiveWindowSignature = sigParts.join('|');
+
+      cashbackRules = activeRules
+        .filter(function(r) { return r.kind === 'CASHBACK'; })
+        .sort(function(a, b) { return b.minReq - a.minReq; });
+
+      memberCashbackRules = activeRules
+        .filter(function(r) { return r.kind === 'CASHBACK MEMBER' || r.kind === 'MEMBER CASHBACK'; })
+        .sort(function(a, b) { return b.minReq - a.minReq; });
+
+      const activeItemRules = activeRules.filter(function(r) {
+        return r.kind !== 'CASHBACK' && r.kind !== 'CASHBACK MEMBER' && r.kind !== 'MEMBER CASHBACK';
+      });
+
+      activeTimedDiscRules = activeItemRules.filter(function(r) { return Boolean(r._endsAtMs); });
+      upcomingPromoRules = upcoming.sort(function(a, b) { return a._startsAtMs - b._startsAtMs; });
+
+      for (let i = 0; i < allItems.length; i++) {
+        applyActiveRulesToItem(allItems[i], activeItemRules);
+      }
+
+      renderCashbackBanner();
+      applyFiltersAndRender(Boolean(opts.resetPage));
+
+      const modal = document.getElementById('productModal');
+      if (currentModalItem && modal && !modal.classList.contains('hidden')) {
+        renderModalBadgesAndPrice(currentModalItem);
+      }
+
+      const drawer = document.getElementById('cartDrawer');
+      if (drawer && !drawer.classList.contains('hidden')) {
+        renderCart();
+      }
+
+      const mmModal = document.getElementById('mixMatchModal');
+      if (mmModal && !mmModal.classList.contains('hidden')) {
+        renderMixMatchPoster();
+      }
+      const spModal = document.getElementById('singlePosterModal');
+      if (spModal && !spModal.classList.contains('hidden')) {
+        renderSinglePoster();
+      }
+
+      if (!opts.skipToast) {
+        if (opts.notifyReason) {
+          showToast(opts.notifyReason);
+        } else if (opts.notifyTransition && prevSig && prevSig !== currentActiveWindowSignature) {
+          showToast('Status & harga promo telah diperbarui sesuai jadwal WIB!');
+        }
+      }
+    }
+
+    function startPromoAutomation() {
+      if (!promoTickerTimer) {
+        promoTickerTimer = setInterval(tickPromoCountdown, 1000);
+      }
+      if (!promoSyncTimer) {
+        promoSyncTimer = setInterval(function() {
+          if (document.visibilityState === 'visible') {
+            syncPromosInBackground();
+          }
+        }, PROMO_AUTOSYNC_INTERVAL_MS);
+      }
+    }
+
+    function tickPromoCountdown() {
+      if (!allItems || allItems.length === 0) return;
+      const nowMs = getServerNowMs();
+
+      const sigParts = [];
+      for (let i = 0; i < allPromoRules.length; i++) {
+        const ev = evaluateRuleWindow(allPromoRules[i], nowMs);
+        sigParts.push(allPromoRules[i].id + ':' + ev.status);
+      }
+      const nextSig = sigParts.join('|');
+      if (nextSig !== currentActiveWindowSignature) {
+        recomputeEffectivePromos({ resetPage: false, notifyTransition: true });
+        return;
+      }
+
+      const spans = document.querySelectorAll('[data-cd-ms]');
+      for (let i = 0; i < spans.length; i++) {
+        const targetMs = parseInt(spans[i].getAttribute('data-cd-ms'), 10);
+        if (!isNaN(targetMs)) {
+          spans[i].textContent = formatCountdown(targetMs, nowMs);
+        }
+      }
+    }
+
+    function syncPromosInBackground() {
+      if (!allItems || allItems.length === 0) return;
+      const now = Date.now();
+      // Pengaman anti-macet: jika request sebelumnya terlalu lama menggantung (>20 detik), buka kunci otomatis
+      if (isSyncingPromos && (now - syncStartedAt) < (PROMO_SYNC_TIMEOUT_MS + 5000)) return;
+      isSyncingPromos = true;
+      syncStartedAt = now;
+      lastPromoSyncAt = now;
+
+      callBackend('getPromoSyncState', false, PROMO_SYNC_TIMEOUT_MS)
+        .then(function(res) {
+          isSyncingPromos = false;
+          if (!res || res.error) return;
+          if (res.serverNowMs) {
+            serverTimeOffsetMs = res.serverNowMs - Date.now();
+          }
+          if (Array.isArray(res.promoRules)) {
+            const incomingSig = res.promoSignature || JSON.stringify(res.promoRules);
+            if (incomingSig !== currentPromoSignature) {
+              allPromoRules = res.promoRules;
+              currentPromoSignature = incomingSig;
+              recomputeEffectivePromos({ resetPage: false, notifyReason: 'Promo katalog diperbarui otomatis!' });
+            }
+          }
+        })
+        .catch(function(err) {
+          isSyncingPromos = false;
+          const msg = err && err.message ? err.message : String(err);
+          if (!hasLoggedSyncMismatch && msg.indexOf('Unknown action') !== -1) {
+            hasLoggedSyncMismatch = true;
+            console.warn('[Katalog ' + FRONTEND_VERSION + '] Backend Apps Script belum mendukung getPromoSyncState. Pastikan Code_gs_V14 sudah di-deploy pada URL /exec yang sama.');
+          }
+        });
+    }
+
     function renderCashbackBanner() {
       const banner = document.getElementById('cashbackBanner');
       const content = document.getElementById('cashbackBannerContent');
+      const nowMs = getServerNowMs();
+
+      const hasUpcoming = upcomingPromoRules && upcomingPromoRules.length > 0;
+      const hasTimedDisc = activeTimedDiscRules && activeTimedDiscRules.length > 0;
       const hasReg = cashbackRules && cashbackRules.length > 0;
       const hasMem = memberCashbackRules && memberCashbackRules.length > 0;
 
-      if (!hasReg && !hasMem) {
+      if (!hasUpcoming && !hasTimedDisc && !hasReg && !hasMem) {
         banner.classList.add('hidden');
         return;
       }
 
       banner.classList.remove('hidden');
       let pillsHtml = '';
+      let pillCount = 0;
+
+      if (hasUpcoming) {
+        pillsHtml += upcomingPromoRules.map(function(r) {
+          pillCount++;
+          return '<span class="px-3 py-0.5 rounded-full bg-slate-900/85 border border-amber-200/70 text-amber-100 whitespace-nowrap shrink-0">⏳ <strong>SEGERA: '
+            + escapeHtml(r.name) + '</strong> (' + escapeHtml(formatRuleBenefitBrief(r)) + ') • Mulai <span class="font-mono font-extrabold text-amber-300 tabular-nums" data-cd-ms="' + r._startsAtMs + '">'
+            + formatCountdown(r._startsAtMs, nowMs) + '</span></span>';
+        }).join('');
+      }
+
+      if (hasTimedDisc) {
+        pillsHtml += activeTimedDiscRules.map(function(r) {
+          pillCount++;
+          return '<span class="px-3 py-0.5 rounded-full bg-red-700/90 border border-white/40 text-white whitespace-nowrap shrink-0">⚡ <strong>'
+            + escapeHtml(r.name) + '</strong> (' + escapeHtml(formatRuleBenefitBrief(r)) + ') • Sisa <span class="font-mono font-extrabold text-amber-200 tabular-nums" data-cd-ms="' + r._endsAtMs + '">'
+            + formatCountdown(r._endsAtMs, nowMs) + '</span></span>';
+        }).join('');
+      }
 
       if (hasReg) {
         pillsHtml += cashbackRules.map(function(r) {
-          return '<span class="px-3 py-0.5 rounded-full bg-white/20 whitespace-nowrap shrink-0">🎁 <strong>' + escapeHtml(r.name) + '</strong>: Min. belanja ' + formatRp(r.minReq) + ' hemat <strong>' + formatRp(r.val1) + '</strong></span>';
+          pillCount++;
+          const cdHtml = r._endsAtMs
+            ? (' • Sisa <span class="font-mono font-extrabold text-amber-100 tabular-nums" data-cd-ms="' + r._endsAtMs + '">' + formatCountdown(r._endsAtMs, nowMs) + '</span>')
+            : '';
+          return '<span class="px-3 py-0.5 rounded-full bg-white/20 whitespace-nowrap shrink-0">🎁 <strong>' + escapeHtml(r.name) + '</strong>: Min. belanja ' + formatRp(r.minReq) + ' hemat <strong>' + formatRp(r.val1) + '</strong>' + cdHtml + '</span>';
         }).join('');
       }
 
       if (hasMem) {
         pillsHtml += memberCashbackRules.map(function(r) {
-          return '<span class="px-3 py-0.5 rounded-full bg-amber-950/35 border border-amber-200/40 whitespace-nowrap shrink-0">👑 <strong>Member Eiger (' + escapeHtml(r.name) + ')</strong>: Min. ' + formatRp(r.minReq) + ' ekstra hemat <strong>+' + formatRp(r.val1) + '</strong></span>';
+          pillCount++;
+          const cdHtml = r._endsAtMs
+            ? (' • Sisa <span class="font-mono font-extrabold text-amber-200 tabular-nums" data-cd-ms="' + r._endsAtMs + '">' + formatCountdown(r._endsAtMs, nowMs) + '</span>')
+            : '';
+          return '<span class="px-3 py-0.5 rounded-full bg-amber-950/35 border border-amber-200/40 whitespace-nowrap shrink-0">👑 <strong>Member Eiger (' + escapeHtml(r.name) + ')</strong>: Min. ' + formatRp(r.minReq) + ' ekstra hemat <strong>+' + formatRp(r.val1) + '</strong>' + cdHtml + '</span>';
         }).join('');
       }
 
-      const totalRules = (cashbackRules ? cashbackRules.length : 0) + (memberCashbackRules ? memberCashbackRules.length : 0);
-      const groupInner = totalRules < 3 ? (pillsHtml + pillsHtml) : pillsHtml;
+      const groupInner = pillCount < 3 ? (pillsHtml + pillsHtml) : pillsHtml;
 
       content.innerHTML =
         '<div class="promo-marquee-group">' + groupInner + '</div>' +
         '<div class="promo-marquee-group" aria-hidden="true">' + groupInner + '</div>';
 
-      const durationSec = Math.max(22, Math.min(45, (totalRules < 3 ? totalRules * 2 : totalRules) * 7));
+      const durationSec = Math.max(22, Math.min(48, (pillCount < 3 ? pillCount * 2 : pillCount) * 7));
       content.style.setProperty('--marquee-duration', durationSec + 's');
     }
 
@@ -1971,6 +2401,15 @@
 
       renderModalPhoto(item);
 
+      renderModalBadgesAndPrice(item);
+
+      loadModalSkus(item);
+
+      document.getElementById('productModal').classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+    }
+
+    function renderModalBadgesAndPrice(item) {
       let badges = '';
       if (item.promoType !== 'NORMAL') {
         const bg = item.promoType === 'TIERED' ? 'bg-accent' : 'bg-red-600';
@@ -1979,7 +2418,9 @@
       document.getElementById('modalBadges').innerHTML = badges;
 
       let pHtml = '';
-      if (item.promoType === 'TIERED') {
+      if (item.normalPrice <= 0) {
+        pHtml = '<div class="text-base font-semibold text-slate-400">Hubungi Staff</div>';
+      } else if (item.promoType === 'TIERED') {
         pHtml = '<div class="text-xs text-slate-400 line-through">' + formatRp(item.normalPrice) + '</div>'
           + '<div class="text-base font-extrabold text-accent">1 pcs: ' + formatRp(item.price1) + ' <span class="text-xs font-semibold">(-' + item.disc1Pct + '%)</span></div>'
           + '<div class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded mt-1">Beli ' + item.minQty + '+ pcs (bisa mix): ' + formatRp(item.price2) + ' (-' + item.disc2Pct + '%)</div>';
@@ -1990,11 +2431,6 @@
         pHtml = '<div class="text-lg font-extrabold text-navy">' + formatRp(item.normalPrice) + '</div>';
       }
       document.getElementById('modalPriceBlock').innerHTML = pHtml;
-
-      loadModalSkus(item);
-
-      document.getElementById('productModal').classList.remove('hidden');
-      document.body.classList.add('overflow-hidden');
     }
 
     function renderModalPhoto(item) {
