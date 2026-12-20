@@ -592,7 +592,7 @@
     // ================= KONFIGURASI BACKEND =================
     // Jika di-host di GitHub Pages / Netlify Drop, tempel URL Web App Apps Script (.../exec) di bawah ini:
     const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyUFj7ncpXzrwf_2D1fOlhXzYweRpXSj0Dz2YiU9G3DX2AXzp8ulg1uTmg4fnWeL3WZZw/exec';
-    const FRONTEND_VERSION = 'V14';
+    const FRONTEND_VERSION = 'V15';
 
     const WA_PHONE = '6281120011470';
     const POSTER_FOOTER_CONTACT = 'WhatsApp: 0811-2001-1470 | TikTok: @eigerdiponegoro_';
@@ -604,6 +604,7 @@
     let categoryTree = {};
     let productClasses = [];
     let allPromoRules = [];
+    let discountCapMap = {};
     let cashbackRules = [];
     let memberCashbackRules = [];
     let activeTimedDiscRules = [];
@@ -1487,9 +1488,10 @@
             serverTimeOffsetMs = res.serverNowMs - Date.now();
           }
 
+          discountCapMap = (res.discountCaps && typeof res.discountCaps === 'object') ? res.discountCaps : {};
           if (Array.isArray(res.promoRules)) {
             allPromoRules = res.promoRules;
-            currentPromoSignature = res.promoSignature || JSON.stringify(allPromoRules);
+            currentPromoSignature = res.promoSignature || JSON.stringify({ r: allPromoRules, c: discountCapMap });
           } else {
             allPromoRules = []
               .concat((res.cashbackRules || []).map(function(r) { return Object.assign({ kind: 'CASHBACK', startDate: '', endDate: '', days: [], startMin: null, endMin: null, timeLabel: '' }, r); }))
@@ -2086,10 +2088,24 @@
       return 'Disc ' + r.val1 + '%';
     }
 
-    function buildItemCardPromoLabel(r) {
-      if (r.kind === 'TIERED %' || (r.val2 > 0 && r.val2 > r.val1)) return r.name;
+    function getItemDiscountCap(it) {
+      if (!discountCapMap) return null;
+      if (Object.prototype.hasOwnProperty.call(discountCapMap, it.key)) {
+        return discountCapMap[it.key];
+      }
+      if (Object.prototype.hasOwnProperty.call(discountCapMap, it.generic)) {
+        return discountCapMap[it.generic];
+      }
+      return null;
+    }
+
+    function buildItemCardPromoLabel(r, effVal1, effVal2) {
+      const v1 = effVal1 !== undefined ? effVal1 : r.val1;
+      const v2 = effVal2 !== undefined ? effVal2 : r.val2;
+      if (r.kind === 'TIERED %' || (v2 > 0 && v2 > v1)) return r.name;
+      if (v1 < r.val1) return 'DISC ' + v1 + '%';
       if (r.name && r.name.indexOf('%') !== -1 && r.name.length <= 18) return r.name;
-      return /\d/.test(r.name) ? ('DISC ' + r.val1 + '%') : (r.name + ' ' + r.val1 + '%');
+      return /\d/.test(r.name) ? ('DISC ' + v1 + '%') : (r.name + ' ' + v1 + '%');
     }
 
     function applyActiveRulesToItem(it, activeItemRules) {
@@ -2105,33 +2121,44 @@
 
       if (normalPrice > 0 && activeItemRules.length > 0) {
         const tagSet = new Set([it.generic, it.key, it.catLv3, it.catLv4, it.sohLv3, it.sohLv4, it.productClass].filter(Boolean));
+        const itemCap = getItemDiscountCap(it);
+
         for (let i = 0; i < activeItemRules.length; i++) {
           const r = activeItemRules[i];
           const matchTarget = r.targets.includes('ALL') || r.targets.some(function(t) { return tagSet.has(t); });
           if (!matchTarget) continue;
           if (r.normalOnly && promoType !== 'NORMAL') continue;
 
-          const maxRuleDisc = Math.max(r.val1 || 0, r.val2 || 0);
+          let effVal1 = r.val1 || 0;
+          let effVal2 = r.val2 || 0;
+          if (itemCap !== null && itemCap !== undefined) {
+            effVal1 = Math.min(effVal1, itemCap);
+            effVal2 = Math.min(effVal2, itemCap);
+          }
+          if (effVal1 <= 0 && effVal2 <= 0) continue;
+
+          const maxRuleDisc = Math.max(effVal1, effVal2);
           const currentMaxDisc = Math.max(disc1Pct, disc2Pct);
           if (!r.normalOnly && maxRuleDisc <= currentMaxDisc) continue;
 
-          if (r.kind === 'TIERED %' || (r.val2 > 0 && r.val2 > r.val1)) {
+          if (r.kind === 'TIERED %' && effVal2 > effVal1) {
             promoType = 'TIERED';
             promoGroupId = r.id;
             promoLabel = r.name;
             minQty = Math.max(2, r.minReq || 2);
-            disc1Pct = r.val1;
-            disc2Pct = r.val2;
-            price1 = Math.round(normalPrice * (1 - r.val1 / 100));
-            price2 = Math.round(normalPrice * (1 - r.val2 / 100));
+            disc1Pct = effVal1;
+            disc2Pct = effVal2;
+            price1 = Math.round(normalPrice * (1 - effVal1 / 100));
+            price2 = Math.round(normalPrice * (1 - effVal2 / 100));
           } else {
+            const finalPct = Math.max(effVal1, effVal2);
             promoType = 'SINGLE_DISC';
             promoGroupId = r.id;
-            promoLabel = buildItemCardPromoLabel(r);
+            promoLabel = buildItemCardPromoLabel(r, finalPct, finalPct);
             minQty = 1;
-            disc1Pct = r.val1;
-            disc2Pct = r.val1;
-            price1 = Math.round(normalPrice * (1 - r.val1 / 100));
+            disc1Pct = finalPct;
+            disc2Pct = finalPct;
+            price1 = Math.round(normalPrice * (1 - finalPct / 100));
             price2 = price1;
           }
         }
@@ -2272,9 +2299,11 @@
             serverTimeOffsetMs = res.serverNowMs - Date.now();
           }
           if (Array.isArray(res.promoRules)) {
-            const incomingSig = res.promoSignature || JSON.stringify(res.promoRules);
+            const incomingCaps = (res.discountCaps && typeof res.discountCaps === 'object') ? res.discountCaps : {};
+            const incomingSig = res.promoSignature || JSON.stringify({ r: res.promoRules, c: incomingCaps });
             if (incomingSig !== currentPromoSignature) {
               allPromoRules = res.promoRules;
+              discountCapMap = incomingCaps;
               currentPromoSignature = incomingSig;
               recomputeEffectivePromos({ resetPage: false, notifyReason: 'Promo katalog diperbarui otomatis!' });
             }
