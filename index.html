@@ -60,14 +60,22 @@
  padding-right: 0.75rem;
  flex-shrink: 0;
  }
+ @keyframes sizeAttentionShake {
+ 0%, 100% { transform: translateX(0); }
+ 20%, 60% { transform: translateX(-3px); }
+ 40%, 80% { transform: translateX(3px); }
+ }
+ .size-attn {
+ animation: sizeAttentionShake 0.36s ease-in-out 2;
+ }
  @media (prefers-reduced-motion: reduce) {
- .promo-marquee-track {
+ .promo-marquee-track, .size-attn {
  animation: none;
  }
  }
  </style>
 </head>
-<body class="text-slate-800 pb-16">
+<body class="text-slate-800 pb-24">
 
  <!-- HEADER STICKY -->
  <header class="sticky top-0 z-40 bg-navy text-white shadow-md">
@@ -219,6 +227,26 @@
  <span id="resultCount">Menyiapkan data...</span>
  <button type="button" onclick="resetAllFilters()" id="btnResetFilters" class="hidden text-accent font-semibold hover:underline">Reset Filter</button>
  </div>
+
+ <!-- Ringkasan Mode Admin (Progres Foto & Promo Sheet Aktif) -->
+ <div id="adminStatsBar" class="hidden pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
+ <div class="flex-1 min-w-0 space-y-1">
+ <div class="flex items-center justify-between gap-2">
+ <span id="adminPhotoProgressText" class="font-bold text-navy truncate">Progres Foto: -</span>
+ <span id="adminPhotoPctText" class="font-extrabold text-emerald-700 shrink-0">0%</span>
+ </div>
+ <div class="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+ <div id="adminPhotoProgressFill" class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width:0%"></div>
+ </div>
+ </div>
+ <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+ <span id="adminActivePromoMeta" class="px-2 py-1 rounded-md bg-orange-50 text-accent border border-orange-200 font-bold"></span>
+ <button type="button" id="btnAdminNoPhoto" onclick="toggleQuickNoPhotoFilter()"
+ class="px-2.5 py-1 rounded-md bg-navy hover:bg-navy-light text-white font-bold transition whitespace-nowrap">
+ Lihat Belum Berfoto
+ </button>
+ </div>
+ </div>
  </section>
 
  <!-- ERROR / API SETUP STATE -->
@@ -285,13 +313,19 @@
  <!-- MODAL DETAIL PRODUK & UPLOAD FOTO -->
  <div id="productModal" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
  <div class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
- <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+ <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
  <span class="text-xs font-bold text-slate-500 uppercase tracking-wide truncate" id="modalCategory">Detail Produk</span>
+ <div class="flex items-center gap-1 shrink-0">
+ <button type="button" onclick="copyCurrentProductLink()" title="Salin Link Produk"
+ class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition flex items-center gap-1">
+ <span>Salin Link</span>
+ </button>
  <button type="button" onclick="closeProductModal()" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500">
  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
  </svg>
  </button>
+ </div>
  </div>
 
  <div class="overflow-y-auto p-4 space-y-4">
@@ -304,6 +338,7 @@
  <p class="text-xs text-slate-500 font-mono" id="modalCodeColor"></p>
  <p class="text-[11px] text-slate-500" id="modalMetaTags"></p>
  <div class="pt-1" id="modalPriceBlock"></div>
+ <div id="modalAdminCapBadge" class="hidden pt-0.5"></div>
  <p class="text-[11px] text-emerald-700 font-medium" id="modalUploadedBy"></p>
  </div>
  </div>
@@ -314,9 +349,10 @@
  <label class="text-xs font-bold text-slate-700 uppercase">Pilih Ukuran / Varian</label>
  <span class="text-xs text-slate-500" id="modalStockInfo"></span>
  </div>
- <div id="modalSkuContainer" class="flex flex-wrap gap-2">
+ <div id="modalSkuContainer" class="flex flex-wrap gap-2 p-1 -m-1 rounded-lg transition-all">
  <div class="text-xs text-slate-400">Memuat varian stok...</div>
  </div>
+ <div id="modalSkuBinInfo" class="hidden mt-2 px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-800 font-semibold"></div>
 
  <!-- TITIK 2: INFO BELUM KETEMU SIZE DI MODAL DETAIL PRODUK (KHUSUS CUSTOMER) -->
  <div id="modalSizeHelpWrap" class="mt-2.5 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -585,6 +621,21 @@
  </div>
  </div>
 
+ <!-- FLOATING CART BAR (KHUSUS CUSTOMER SAAT ADA ISI KERANJANG) -->
+ <div id="floatingCartBar" class="hidden fixed bottom-3 left-3 right-3 z-30 max-w-md mx-auto">
+ <button type="button" onclick="toggleCart(true)"
+ class="w-full px-4 py-3 rounded-2xl bg-navy hover:bg-navy-light text-white shadow-2xl border border-white/15 flex items-center justify-between gap-3 transition">
+ <div class="flex items-center gap-2.5 min-w-0 text-left">
+ <span id="fcbCountBadge" class="min-w-[26px] h-7 px-2 rounded-full bg-accent text-white text-xs font-extrabold flex items-center justify-center shrink-0">0</span>
+ <div class="min-w-0">
+ <div id="fcbTotalText" class="text-xs sm:text-sm font-extrabold leading-tight truncate">Rp 0</div>
+ <div id="fcbSubText" class="text-[10px] text-emerald-300 font-semibold truncate">Lihat rincian promo &amp; checkout</div>
+ </div>
+ </div>
+ <span class="text-xs font-extrabold text-amber-300 shrink-0 whitespace-nowrap">Keranjang →</span>
+ </button>
+ </div>
+
  <!-- TOAST -->
  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] hidden px-4 py-2.5 rounded-full bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg transition"></div>
 
@@ -592,7 +643,7 @@
  // ================= KONFIGURASI BACKEND =================
  // Jika di-host di GitHub Pages / Netlify Drop, tempel URL Web App Apps Script (.../exec) di bawah ini:
  const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyUFj7ncpXzrwf_2D1fOlhXzYweRpXSj0Dz2YiU9G3DX2AXzp8ulg1uTmg4fnWeL3WZZw/exec';
- const FRONTEND_VERSION = 'V17';
+ const FRONTEND_VERSION = 'V19';
 
  const WA_PHONE = '6281120011470';
  const POSTER_FOOTER_CONTACT = 'WhatsApp: 0811-2001-1470 | TikTok: @eigerdiponegoro_';
@@ -606,7 +657,11 @@
  let allPromoRules = [];
  let discountCapMap = {};
  let bogoKeySet = new Set();
+ let sheetKeysMap = {};
+ let sheetKeySets = {};
  let activeCrossPromoRules = [];
+ let dynamicPromoOptionsCache = [];
+ let hasAppliedDeepLink = false;
  let cashbackRules = [];
  let memberCashbackRules = [];
  let activeTimedDiscRules = [];
@@ -637,6 +692,7 @@
  const photoCache = {};
  const photoFetching = new Set();
  const skuCache = {};
+ const cardSelectedSizeMap = {};
 
  let cart = [];
  let isEigerMember = false;
@@ -807,11 +863,15 @@
  viewMode = mode;
  updateHeaderModeUI();
  renderGrid();
+ updateAdminStatsBar();
+ updateFloatingCartBar();
  if (currentModalItem) {
  document.getElementById('modalUploadSection').classList.toggle('hidden', !isAdminViewActive());
  document.getElementById('modalAdminPosterBtnWrap').classList.toggle('hidden', !isAdminViewActive());
  document.getElementById('modalCustomerActions').classList.toggle('hidden', isAdminViewActive());
  document.getElementById('modalSizeHelpWrap').classList.toggle('hidden', isAdminViewActive());
+ renderModalAdminExtras(currentModalItem, currentModalSku);
+ if (isAdminViewActive()) loadModalSkus(currentModalItem);
  }
  }
 
@@ -839,6 +899,8 @@
  btnMixMatch.classList.toggle('hidden', !adminActive);
  btnLogout.classList.toggle('hidden', !adminSession);
  if (bottomCta) bottomCta.classList.toggle('hidden', adminActive);
+ const statsBar = document.getElementById('adminStatsBar');
+ if (statsBar) statsBar.classList.toggle('hidden', !adminActive);
 
  if (adminActive) {
  tabKatalog.className = 'px-2.5 py-1 rounded-md text-xs font-semibold transition text-slate-200 hover:text-white whitespace-nowrap';
@@ -1003,584 +1065,696 @@
  }
 
  function drawAutoFitText(ctx, text, x, y, maxWidth, fontWeight, startSize, minSize, fontFamily) {
-  const family = fontFamily || 'system-ui, -apple-system, sans-serif';
-  let size = startSize;
-  const minSz = minSize || 16;
-  ctx.font = fontWeight + ' ' + size + 'px ' + family;
-  while (size > minSz && ctx.measureText(text).width > maxWidth) {
-    size -= 1;
-    ctx.font = fontWeight + ' ' + size + 'px ' + family;
-  }
-  ctx.fillText(text, x, y, maxWidth);
-  return Math.min(ctx.measureText(text).width, maxWidth);
+ const family = fontFamily || 'system-ui, -apple-system, sans-serif';
+ let size = startSize;
+ const minSz = minSize || 16;
+ ctx.font = fontWeight + ' ' + size + 'px ' + family;
+ while (size > minSz && ctx.measureText(text).width > maxWidth) {
+ size -= 1;
+ ctx.font = fontWeight + ' ' + size + 'px ' + family;
+ }
+ ctx.fillText(text, x, y, maxWidth);
+ return Math.min(ctx.measureText(text).width, maxWidth);
 }
 
 function getPosterPhotoBadgeSpec(it) {
-  if (!it || !it.promoType || it.promoType === 'NORMAL') return null;
-  if (it.promoType === 'BOGO') {
-    return { text: 'BUY 1 GET 1', bg: '#4f46e5' };
-  }
-  if (it.promoType === 'SECOND_DISC') {
-    return { text: 'ITEM KE-2 -' + (it.disc2Pct || 0) + '%', bg: '#0d9488' };
-  }
-  if (it.promoType === 'TIERED') {
-    return { text: 'MIX ' + (it.disc1Pct || 30) + '%/' + (it.disc2Pct || 50) + '%', bg: '#ef6c20' };
-  }
-  if (it.promoType === 'SINGLE_DISC') {
-    const pct = it.disc1Pct || 0;
-    return { text: pct > 0 ? ('DISC ' + pct + '%') : (it.promoLabel || 'PROMO'), bg: '#dc2626' };
-  }
-  return null;
+ if (!it || !it.promoType || it.promoType === 'NORMAL') return null;
+ if (it.promoType === 'BOGO') {
+ return { text: 'BUY 1 GET 1', bg: '#4f46e5' };
+ }
+ if (it.promoType === 'SECOND_DISC') {
+ return { text: 'ITEM KE-2 -' + (it.disc2Pct || 0) + '%', bg: '#0d9488' };
+ }
+ if (it.promoType === 'TIERED') {
+ return { text: 'MIX ' + (it.disc1Pct || 30) + '%/' + (it.disc2Pct || 50) + '%', bg: '#ef6c20' };
+ }
+ if (it.promoType === 'SINGLE_DISC') {
+ const pct = it.disc1Pct || 0;
+ return { text: pct > 0 ? ('DISC ' + pct + '%') : (it.promoLabel || 'PROMO'), bg: '#dc2626' };
+ }
+ return null;
+}
+
+function drawCustomPhotoBadge(ctx, text, bg, pX, pY, pW, isLarge) {
+ if (!text) return;
+ const padX = isLarge ? 26 : 18;
+ const badgeH = isLarge ? 62 : 48;
+ const fontSize = isLarge ? 30 : 23;
+ const margin = isLarge ? 22 : 16;
+ const maxBadgeW = pW - margin * 2;
+
+ ctx.save();
+ ctx.font = '900 ' + fontSize + 'px system-ui, -apple-system, sans-serif';
+ const textW = ctx.measureText(text).width;
+ const badgeW = Math.min(maxBadgeW, Math.max(isLarge ? 160 : 120, Math.ceil(textW + padX * 2)));
+ const bx = pX + margin;
+ const by = pY + margin;
+
+ drawRoundRect(ctx, bx, by, badgeW, badgeH, isLarge ? 14 : 11, bg || '#0b2d52', '#ffffff', isLarge ? 4 : 3);
+ ctx.fillStyle = '#ffffff';
+ ctx.textAlign = 'center';
+ ctx.textBaseline = 'middle';
+ drawAutoFitText(ctx, text, bx + badgeW / 2, by + badgeH / 2 + 1, badgeW - padX, '900', fontSize, 16);
+ ctx.restore();
 }
 
 function drawPhotoPromoBadge(ctx, it, pX, pY, pW, isLarge) {
-  const spec = getPosterPhotoBadgeSpec(it);
-  if (!spec) return;
-  const padX = isLarge ? 26 : 18;
-  const badgeH = isLarge ? 62 : 48;
-  const fontSize = isLarge ? 30 : 23;
-  const margin = isLarge ? 22 : 16;
-  const maxBadgeW = pW - margin * 2;
+ const spec = getPosterPhotoBadgeSpec(it);
+ if (!spec) return;
+ const padX = isLarge ? 26 : 18;
+ const badgeH = isLarge ? 62 : 48;
+ const fontSize = isLarge ? 30 : 23;
+ const margin = isLarge ? 22 : 16;
+ const maxBadgeW = pW - margin * 2;
 
-  ctx.save();
-  ctx.font = '900 ' + fontSize + 'px system-ui, -apple-system, sans-serif';
-  const textW = ctx.measureText(spec.text).width;
-  const badgeW = Math.min(maxBadgeW, Math.max(isLarge ? 160 : 120, Math.ceil(textW + padX * 2)));
-  const bx = pX + margin;
-  const by = pY + margin;
+ ctx.save();
+ ctx.font = '900 ' + fontSize + 'px system-ui, -apple-system, sans-serif';
+ const textW = ctx.measureText(spec.text).width;
+ const badgeW = Math.min(maxBadgeW, Math.max(isLarge ? 160 : 120, Math.ceil(textW + padX * 2)));
+ const bx = pX + margin;
+ const by = pY + margin;
 
-  drawRoundRect(ctx, bx, by, badgeW, badgeH, isLarge ? 14 : 11, spec.bg, '#ffffff', isLarge ? 4 : 3);
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  drawAutoFitText(ctx, spec.text, bx + badgeW / 2, by + badgeH / 2 + 1, badgeW - padX, '900', fontSize, 16);
-  ctx.restore();
+ drawRoundRect(ctx, bx, by, badgeW, badgeH, isLarge ? 14 : 11, spec.bg, '#ffffff', isLarge ? 4 : 3);
+ ctx.fillStyle = '#ffffff';
+ ctx.textAlign = 'center';
+ ctx.textBaseline = 'middle';
+ drawAutoFitText(ctx, spec.text, bx + badgeW / 2, by + badgeH / 2 + 1, badgeW - padX, '900', fontSize, 16);
+ ctx.restore();
 }
 
 function drawPosterFooter(ctx, W, box1Y, box2Y) {
-  drawRoundRect(ctx, 56, box1Y, W - 112, 72, 14, '#ffffff', '#0b2d52', 5);
-  ctx.fillStyle = '#0b2d52';
-  drawAutoFitText(ctx, 'HUBUNGI ADMIN / KUNJUNGI STORE:', W / 2, box1Y + 36, W - 150, '900', 28, 20);
+ drawRoundRect(ctx, 56, box1Y, W - 112, 72, 14, '#ffffff', '#0b2d52', 5);
+ ctx.fillStyle = '#0b2d52';
+ drawAutoFitText(ctx, 'HUBUNGI ADMIN / KUNJUNGI STORE:', W / 2, box1Y + 36, W - 150, '900', 28, 20);
 
-  drawRoundRect(ctx, 56, box2Y, W - 112, 114, 14, '#ffffff', '#0b2d52', 5);
-  ctx.fillStyle = '#0b2d52';
-  drawAutoFitText(ctx, POSTER_FOOTER_CONTACT, W / 2, box2Y + 38, W - 150, '700', 25, 18);
-  drawAutoFitText(ctx, POSTER_FOOTER_ADDRESS, W / 2, box2Y + 80, W - 150, '700', 25, 18);
+ drawRoundRect(ctx, 56, box2Y, W - 112, 114, 14, '#ffffff', '#0b2d52', 5);
+ ctx.fillStyle = '#0b2d52';
+ drawAutoFitText(ctx, POSTER_FOOTER_CONTACT, W / 2, box2Y + 38, W - 150, '700', 25, 18);
+ drawAutoFitText(ctx, POSTER_FOOTER_ADDRESS, W / 2, box2Y + 80, W - 150, '700', 25, 18);
 }
 
 function renderMixMatchPoster() {
-  const canvas = document.getElementById('mmPosterCanvas');
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  const W = 1080, H = 1920;
+ const canvas = document.getElementById('mmPosterCanvas');
+ if (!canvas) return;
+ const ctx = canvas.getContext('2d');
+ const W = 1080, H = 1920;
 
-  const it1 = mmSelected[1];
-  const it2 = mmSelected[2];
+ const it1 = mmSelected[1];
+ const it2 = mmSelected[2];
 
-  const groupCounts = {};
-  [it1, it2].forEach(function(it) {
-    if (it && it.promoType === 'TIERED' && it.promoGroupId) {
-      groupCounts[it.promoGroupId] = (groupCounts[it.promoGroupId] || 0) + 1;
-    }
-  });
+ const groupCounts = {};
+ [it1, it2].forEach(function(it) {
+ if (it && it.promoType === 'TIERED' && it.promoGroupId) {
+ groupCounts[it.promoGroupId] = (groupCounts[it.promoGroupId] || 0) + 1;
+ }
+ });
 
-  const both50 = Boolean(it1 && it2 && it1.promoType === 'TIERED' && it2.promoType === 'TIERED' && it1.promoGroupId === it2.promoGroupId);
-  const bothBogo = Boolean(it1 && it2 && it1.promoType === 'BOGO' && it2.promoType === 'BOGO');
-  const bothSecondDisc = Boolean(it1 && it2 && it1.promoType === 'SECOND_DISC' && it2.promoType === 'SECOND_DISC' && it1.promoGroupId === it2.promoGroupId);
-  const cheaperIdx = (it1 && it2) ? ((it1.normalPrice || 0) <= (it2.normalPrice || 0) ? 0 : 1) : -1;
+ const both50 = Boolean(it1 && it2 && it1.promoType === 'TIERED' && it2.promoType === 'TIERED' && it1.promoGroupId === it2.promoGroupId);
+ const bothBogo = Boolean(it1 && it2 && it1.promoType === 'BOGO' && it2.promoType === 'BOGO');
+ const bothSecondDisc = Boolean(it1 && it2 && it1.promoType === 'SECOND_DISC' && it2.promoType === 'SECOND_DISC' && it1.promoGroupId === it2.promoGroupId);
+ const cheaperIdx = (it1 && it2) ? ((it1.normalPrice || 0) <= (it2.normalPrice || 0) ? 0 : 1) : -1;
 
-  const imgPromises = [
-    loadImgPromise(it1 && photoCache[it1.key] ? photoCache[it1.key] : null),
-    loadImgPromise(it2 && photoCache[it2.key] ? photoCache[it2.key] : null)
-  ];
+ // Cek apakah pasangan produk memicu CROSS PROMO (Buy X Get Y)
+ let crossMatch = null;
+ if (it1 && it2 && activeCrossPromoRules && activeCrossPromoRules.length > 0) {
+ const pair = [it1, it2];
+ const tagSets = pair.map(buildItemTagSet);
+ for (let ri = 0; ri < activeCrossPromoRules.length; ri++) {
+ const r = activeCrossPromoRules[ri];
+ const trigTargets = (r.triggerTargets && r.triggerTargets.length > 0) ? r.triggerTargets : [];
+ const rewTargets = (r.rewardTargets && r.rewardTargets.length > 0) ? r.rewardTargets : r.targets;
+ if (trigTargets.length === 0 || rewTargets.length === 0) continue;
 
-  Promise.all(imgPromises).then(function(imgs) {
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#edf3fb';
-    ctx.fillRect(0, 0, W, H);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+ const combos = [[0, 1], [1, 0]];
+ for (let ci = 0; ci < combos.length; ci++) {
+ const ti = combos[ci][0];
+ const wi = combos[ci][1];
+ const isTrig = itemMatchesTargetList(pair[ti], trigTargets, tagSets[ti]);
+ const isRew = itemMatchesTargetList(pair[wi], rewTargets, tagSets[wi]) && (!r.normalOnly || pair[wi].promoType === 'NORMAL');
+ if (isTrig && isRew && pair[wi].promoType !== 'BOGO' && pair[wi].promoType !== 'TIERED' && pair[wi].promoType !== 'SECOND_DISC') {
+ const cap = getItemDiscountCap(pair[wi]);
+ const effPct = (cap !== null && cap !== undefined) ? Math.min(r.val1 || 0, cap) : (r.val1 || 0);
+ if (effPct > 0 && (!crossMatch || effPct > crossMatch.effPct)) {
+ crossMatch = { rule: r, triggerIdx: ti, rewardIdx: wi, effPct: effPct };
+ }
+ }
+ }
+ }
+ }
 
-    // 1. Header Store
-    drawRoundRect(ctx, 56, 68, W - 112, 136, 22, '#ffffff', null);
-    ctx.fillStyle = '#0b2d52';
-    ctx.font = '900 36px system-ui, -apple-system, sans-serif';
-    ctx.fillText('EIGER ADVENTURE STORE', W / 2, 114);
-    ctx.fillText('DIPONEGORO SURABAYA', W / 2, 160);
+ const imgPromises = [
+ loadImgPromise(it1 && photoCache[it1.key] ? photoCache[it1.key] : null),
+ loadImgPromise(it2 && photoCache[it2.key] ? photoCache[it2.key] : null)
+ ];
 
-    // 2. 2 Pills
-    const pillY = 236, pillH = 82, pillW = (W - 112 - 28) / 2;
-    drawRoundRect(ctx, 56, pillY, pillW, pillH, 16, '#0b2d52', null);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 32px system-ui, -apple-system, sans-serif';
-    ctx.fillText('▲ EIGER', 56 + pillW / 2, pillY + pillH / 2);
+ Promise.all(imgPromises).then(function(imgs) {
+ ctx.clearRect(0, 0, W, H);
+ ctx.fillStyle = '#edf3fb';
+ ctx.fillRect(0, 0, W, H);
+ ctx.textAlign = 'center';
+ ctx.textBaseline = 'middle';
 
-    drawRoundRect(ctx, 56 + pillW + 28, pillY, pillW, pillH, 16, '#ef6c20', null);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 30px system-ui, -apple-system, sans-serif';
-    ctx.fillText('MIX & MATCH 2 ITEM', 56 + pillW + 28 + pillW / 2, pillY + pillH / 2);
+ // 1. Header Store
+ drawRoundRect(ctx, 56, 68, W - 112, 136, 22, '#ffffff', null);
+ ctx.fillStyle = '#0b2d52';
+ ctx.font = '900 36px system-ui, -apple-system, sans-serif';
+ ctx.fillText('EIGER ADVENTURE STORE', W / 2, 114);
+ ctx.fillText('DIPONEGORO SURABAYA', W / 2, 160);
 
-    // 3. Tagline
-    let tagline = 'Kombinasi Produk Pilihan, Makin Hemat!';
-    if (both50) {
-      tagline = 'Ambil 2 Produk Berbeda, Langsung Diskon 50%!';
-    } else if (bothBogo) {
-      tagline = 'Buy 1 Get 1 Free — Cukup Bayar Harga Termahal!';
-    } else if (bothSecondDisc) {
-      tagline = 'Beli 2 Item, Produk ke-2 Langsung Diskon ' + (it1.disc2Pct || 0) + '%!';
-    }
-    ctx.fillStyle = '#0b2d52';
-    drawAutoFitText(ctx, tagline, W / 2, 376, W - 112, '800', 34, 24);
+ // 2. 2 Pills
+ const pillY = 236, pillH = 82, pillW = (W - 112 - 28) / 2;
+ drawRoundRect(ctx, 56, pillY, pillW, pillH, 16, '#0b2d52', null);
+ ctx.fillStyle = '#ffffff';
+ ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+ ctx.fillText('▲ EIGER', 56 + pillW / 2, pillY + pillH / 2);
 
-    // 4. 2 Product Cards
-    const cardY = 432, cardH = 970, cardW = (W - 112 - 28) / 2;
-    let totalBefore = 0;
-    let totalEffective = 0;
-    let hasAnyDiscount = false;
+ drawRoundRect(ctx, 56 + pillW + 28, pillY, pillW, pillH, 16, '#ef6c20', null);
+ ctx.fillStyle = '#ffffff';
+ ctx.font = '800 30px system-ui, -apple-system, sans-serif';
+ ctx.fillText(crossMatch ? 'PAKET COMBO HEMAT' : 'MIX & MATCH 2 ITEM', 56 + pillW + 28 + pillW / 2, pillY + pillH / 2);
 
-    [it1, it2].forEach(function(it, idx) {
-      const cx = idx === 0 ? 56 : (56 + cardW + 28);
-      const midX = cx + cardW / 2;
+ // 3. Tagline
+ let tagline = 'Kombinasi Produk Pilihan, Makin Hemat!';
+ if (both50) {
+ tagline = 'Ambil 2 Produk Berbeda, Langsung Diskon 50%!';
+ } else if (bothBogo) {
+ tagline = 'Buy 1 Get 1 Free — Cukup Bayar Harga Termahal!';
+ } else if (bothSecondDisc) {
+ tagline = 'Beli 2 Item, Produk ke-2 Langsung Diskon ' + (it1.disc2Pct || 0) + '%!';
+ } else if (crossMatch) {
+ tagline = crossMatch.rule.name + ': Item Pasangan Diskon ' + crossMatch.effPct + '%!';
+ }
+ ctx.fillStyle = '#0b2d52';
+ drawAutoFitText(ctx, tagline, W / 2, 376, W - 112, '800', 34, 22);
 
-      drawRoundRect(ctx, cx, cardY, cardW, cardH, 28, '#ffffff', '#dbe4f0', 3);
+ // 4. 2 Product Cards
+ const cardY = 432, cardH = 970, cardW = (W - 112 - 28) / 2;
+ let totalBefore = 0;
+ let totalEffective = 0;
+ let hasAnyDiscount = false;
 
-      const pad = 28;
-      const pX = cx + pad, pY = cardY + pad, pW = cardW - pad * 2, pH = 490;
-      drawRoundRect(ctx, pX, pY, pW, pH, 22, '#ffffff', '#0b2d52', 5);
+ [it1, it2].forEach(function(it, idx) {
+ const cx = idx === 0 ? 56 : (56 + cardW + 28);
+ const midX = cx + cardW / 2;
 
-      const img = imgs[idx];
-      if (img) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(pX + 20, pY + 4);
-        ctx.arcTo(pX + pW - 4, pY + 4, pX + pW - 4, pY + pH - 4, 18);
-        ctx.arcTo(pX + pW - 4, pY + pH - 4, pX + 4, pY + pH - 4, 18);
-        ctx.arcTo(pX + 4, pY + pH - 4, pX + 4, pY + 4, 18);
-        ctx.arcTo(pX + 4, pY + 4, pX + pW - 4, pY + 4, 18);
-        ctx.closePath();
-        ctx.clip();
+ drawRoundRect(ctx, cx, cardY, cardW, cardH, 28, '#ffffff', '#dbe4f0', 3);
 
-        const scale = Math.min((pW - 16) / img.width, (pH - 16) / img.height);
-        const dw = img.width * scale;
-        const dh = img.height * scale;
-        ctx.drawImage(img, pX + (pW - dw) / 2, pY + (pH - dh) / 2, dw, dh);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '600 28px system-ui, -apple-system, sans-serif';
-        ctx.fillText(it ? 'Belum ada foto' : ('Pilih Produk ' + (idx + 1)), midX, pY + pH / 2);
-      }
+ const pad = 28;
+ const pX = cx + pad, pY = cardY + pad, pW = cardW - pad * 2, pH = 472;
+ drawRoundRect(ctx, pX, pY, pW, pH, 22, '#ffffff', '#0b2d52', 5);
 
-      // Badge promo di pojok kiri atas bingkai foto (anti-bentrok & rapi)
-      drawPhotoPromoBadge(ctx, it, pX, pY, pW, false);
+ const img = imgs[idx];
+ if (img) {
+ ctx.save();
+ ctx.beginPath();
+ ctx.moveTo(pX + 20, pY + 4);
+ ctx.arcTo(pX + pW - 4, pY + 4, pX + pW - 4, pY + pH - 4, 18);
+ ctx.arcTo(pX + pW - 4, pY + pH - 4, pX + 4, pY + pH - 4, 18);
+ ctx.arcTo(pX + 4, pY + pH - 4, pX + 4, pY + 4, 18);
+ ctx.arcTo(pX + 4, pY + 4, pX + pW - 4, pY + 4, 18);
+ ctx.closePath();
+ ctx.clip();
 
-      // Generic Code & Warna
-      ctx.fillStyle = '#64748b';
-      drawAutoFitText(ctx, it ? (it.generic + ' • ' + it.color) : '-', midX, pY + pH + 36, pW, '700', 24, 16, 'monospace');
+ const scale = Math.min((pW - 16) / img.width, (pH - 16) / img.height);
+ const dw = img.width * scale;
+ const dh = img.height * scale;
+ ctx.drawImage(img, pX + (pW - dw) / 2, pY + (pH - dh) / 2, dw, dh);
+ ctx.restore();
+ } else {
+ ctx.fillStyle = '#94a3b8';
+ ctx.font = '600 28px system-ui, -apple-system, sans-serif';
+ ctx.fillText(it ? 'Belum ada foto' : ('Pilih Produk ' + (idx + 1)), midX, pY + pH / 2);
+ }
 
-      // Nama Produk
-      ctx.fillStyle = '#0b2d52';
-      ctx.font = '900 31px system-ui, -apple-system, sans-serif';
-      drawWrappedCenteredText(ctx, it ? it.name.toUpperCase() : ('NAMA PRODUK ' + (idx + 1)), midX, pY + pH + 104, pW, 38, 2);
+ // Badge promo di pojok kiri atas bingkai foto
+ if (crossMatch && idx === crossMatch.rewardIdx) {
+ drawCustomPhotoBadge(ctx, 'COMBO -' + crossMatch.effPct + '%', '#9333ea', pX, pY, pW, false);
+ } else {
+ drawPhotoPromoBadge(ctx, it, pX, pY, pW, false);
+ }
 
-      // Area Harga
-      const priceTop = cardY + 712;
-      if (!it) {
-        drawRoundRect(ctx, pX, priceTop + 70, pW, 84, 16, '#0b2d52', null);
-        ctx.fillStyle = '#ffffff';
-        drawAutoFitText(ctx, 'Rp 0', midX, priceTop + 112, pW - 28, '900', 34, 22);
-        return;
-      }
+ // Generic Code & Warna
+ ctx.fillStyle = '#64748b';
+ drawAutoFitText(ctx, it ? (it.generic + ' • ' + it.color) : '-', midX, pY + pH + 34, pW, '700', 23, 15, 'monospace');
 
-      const normal = it.normalPrice || 0;
-      totalBefore += normal;
+ // Size info
+ if (it && it.sizes) {
+ ctx.fillStyle = '#475569';
+ drawAutoFitText(ctx, 'Size: ' + it.sizes, midX, pY + pH + 66, pW, '600', 20, 14);
+ }
 
-      if (it.promoType === 'TIERED') {
-        const d1 = it.disc1Pct || 30;
-        const d2 = it.disc2Pct || 50;
-        const p1 = it.price1 || Math.round(normal * (1 - d1 / 100));
-        const p2 = it.price2 || Math.round(normal * (1 - d2 / 100));
-        const mq = it.minQty || 2;
-        const qualifyTier2 = (groupCounts[it.promoGroupId] || 0) >= mq;
+ // Nama Produk
+ ctx.fillStyle = '#0b2d52';
+ ctx.font = '900 30px system-ui, -apple-system, sans-serif';
+ drawWrappedCenteredText(ctx, it ? it.name.toUpperCase() : ('NAMA PRODUK ' + (idx + 1)), midX, pY + pH + 128, pW, 36, 2);
 
-        totalEffective += qualifyTier2 ? p2 : p1;
-        hasAnyDiscount = true;
+ // Area Harga
+ const priceTop = cardY + 716;
+ if (!it) {
+ drawRoundRect(ctx, pX, priceTop + 70, pW, 84, 16, '#0b2d52', null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, 'Rp 0', midX, priceTop + 112, pW - 28, '900', 34, 22);
+ return;
+ }
 
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#64748b';
-        const beforeStr = 'Before: ' + formatRp(normal);
-        const bw = drawAutoFitText(ctx, beforeStr, pX + 4, priceTop + 18, pW - 8, '600', 25, 18);
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(pX + 4, priceTop + 18);
-        ctx.lineTo(pX + 4 + bw, priceTop + 18);
-        ctx.stroke();
-        ctx.textAlign = 'center';
+ const normal = it.normalPrice || 0;
+ totalBefore += normal;
 
-        drawRoundRect(ctx, pX, priceTop + 48, pW, 74, 14, qualifyTier2 ? '#ffffff' : '#eef4fb', '#0b2d52', 4);
-        ctx.fillStyle = '#0b2d52';
-        drawAutoFitText(ctx, '1 Item (' + d1 + '%): ' + formatRp(p1), midX, priceTop + 85, pW - 24, '800', 26, 17);
+ if (crossMatch && idx === crossMatch.rewardIdx) {
+ const netCross = Math.round(normal * (1 - crossMatch.effPct / 100));
+ totalEffective += netCross;
+ hasAnyDiscount = true;
 
-        drawRoundRect(ctx, pX, priceTop + 138, pW, 74, 14, qualifyTier2 ? '#fff7ed' : '#ffffff', '#ef6c20', 4);
-        ctx.fillStyle = '#ef6c20';
-        drawAutoFitText(ctx, mq + ' Item (' + d2 + '%): ' + formatRp(p2), midX, priceTop + 175, pW - 24, '800', 26, 17);
-      } else if (it.promoType === 'SINGLE_DISC') {
-        const p1 = it.price1 || Math.round(normal * (1 - (it.disc1Pct || 0) / 100));
-        totalEffective += p1;
-        hasAnyDiscount = true;
+ ctx.textAlign = 'center';
+ ctx.fillStyle = '#64748b';
+ const beforeStr = 'Before: ' + formatRp(normal);
+ const bw = drawAutoFitText(ctx, beforeStr, midX, priceTop + 40, pW - 12, '600', 26, 18);
+ ctx.strokeStyle = '#94a3b8';
+ ctx.lineWidth = 2.5;
+ ctx.beginPath();
+ ctx.moveTo(midX - bw / 2, priceTop + 40);
+ ctx.lineTo(midX + bw / 2, priceTop + 40);
+ ctx.stroke();
 
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#64748b';
-        const beforeStr = 'Before: ' + formatRp(normal);
-        const bw = drawAutoFitText(ctx, beforeStr, midX, priceTop + 40, pW - 12, '600', 26, 18);
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(midX - bw / 2, priceTop + 40);
-        ctx.lineTo(midX + bw / 2, priceTop + 40);
-        ctx.stroke();
+ drawRoundRect(ctx, pX, priceTop + 76, pW, 88, 16, '#faf5ff', '#9333ea', 4);
+ ctx.fillStyle = '#7e22ce';
+ drawAutoFitText(ctx, formatRp(netCross), midX, priceTop + 120, pW - 28, '900', 38, 22);
+ } else if (it.promoType === 'TIERED') {
+ const d1 = it.disc1Pct || 30;
+ const d2 = it.disc2Pct || 50;
+ const p1 = it.price1 || Math.round(normal * (1 - d1 / 100));
+ const p2 = it.price2 || Math.round(normal * (1 - d2 / 100));
+ const mq = it.minQty || 2;
+ const qualifyTier2 = (groupCounts[it.promoGroupId] || 0) >= mq;
 
-        // Frame oranye fokus nominal harga akhir (aman sampai harga jutaan)
-        drawRoundRect(ctx, pX, priceTop + 76, pW, 88, 16, '#fff7ed', '#ef6c20', 4);
-        ctx.fillStyle = '#ef6c20';
-        drawAutoFitText(ctx, formatRp(p1), midX, priceTop + 120, pW - 28, '900', 38, 22);
-      } else if (it.promoType === 'BOGO') {
-        const isFreeItem = bothBogo && idx === cheaperIdx;
-        totalEffective += isFreeItem ? 0 : normal;
-        if (isFreeItem) hasAnyDiscount = true;
+ totalEffective += qualifyTier2 ? p2 : p1;
+ hasAnyDiscount = true;
 
-        if (isFreeItem) {
-          ctx.textAlign = 'center';
-          ctx.fillStyle = '#64748b';
-          const beforeStr = 'Before: ' + formatRp(normal);
-          const bw = drawAutoFitText(ctx, beforeStr, midX, priceTop + 40, pW - 12, '600', 25, 18);
-          ctx.strokeStyle = '#94a3b8';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(midX - bw / 2, priceTop + 40);
-          ctx.lineTo(midX + bw / 2, priceTop + 40);
-          ctx.stroke();
+ ctx.textAlign = 'left';
+ ctx.fillStyle = '#64748b';
+ const beforeStr = 'Before: ' + formatRp(normal);
+ const bw = drawAutoFitText(ctx, beforeStr, pX + 4, priceTop + 18, pW - 8, '600', 25, 18);
+ ctx.strokeStyle = '#94a3b8';
+ ctx.lineWidth = 2;
+ ctx.beginPath();
+ ctx.moveTo(pX + 4, priceTop + 18);
+ ctx.lineTo(pX + 4 + bw, priceTop + 18);
+ ctx.stroke();
+ ctx.textAlign = 'center';
 
-          drawRoundRect(ctx, pX, priceTop + 76, pW, 88, 16, '#eef2ff', '#4f46e5', 4);
-          ctx.fillStyle = '#4f46e5';
-          drawAutoFitText(ctx, 'GRATIS (Rp 0)', midX, priceTop + 120, pW - 28, '900', 34, 20);
-        } else {
-          drawRoundRect(ctx, pX, priceTop + 34, pW, 82, 16, '#0b2d52', null);
-          ctx.fillStyle = '#ffffff';
-          drawAutoFitText(ctx, formatRp(normal), midX, priceTop + 75, pW - 28, '900', 34, 22);
+ drawRoundRect(ctx, pX, priceTop + 48, pW, 74, 14, qualifyTier2 ? '#ffffff' : '#eef4fb', '#0b2d52', 4);
+ ctx.fillStyle = '#0b2d52';
+ drawAutoFitText(ctx, '1 Item (' + d1 + '%): ' + formatRp(p1), midX, priceTop + 85, pW - 24, '800', 26, 17);
 
-          drawRoundRect(ctx, pX, priceTop + 132, pW, 56, 12, '#eef2ff', '#4f46e5', 3);
-          ctx.fillStyle = '#4f46e5';
-          drawAutoFitText(ctx, 'Beli 2: Bayar Termahal', midX, priceTop + 160, pW - 24, '800', 22, 16);
-        }
-      } else if (it.promoType === 'SECOND_DISC') {
-        const d2 = it.disc2Pct || 0;
-        const p2 = it.price2 || Math.round(normal * (1 - d2 / 100));
-        const isSecondDiscounted = bothSecondDisc && idx === cheaperIdx;
-        totalEffective += isSecondDiscounted ? p2 : normal;
-        if (isSecondDiscounted) hasAnyDiscount = true;
+ drawRoundRect(ctx, pX, priceTop + 138, pW, 74, 14, qualifyTier2 ? '#fff7ed' : '#ffffff', '#ef6c20', 4);
+ ctx.fillStyle = '#ef6c20';
+ drawAutoFitText(ctx, mq + ' Item (' + d2 + '%): ' + formatRp(p2), midX, priceTop + 175, pW - 24, '800', 26, 17);
+ } else if (it.promoType === 'SINGLE_DISC') {
+ const p1 = it.price1 || Math.round(normal * (1 - (it.disc1Pct || 0) / 100));
+ totalEffective += p1;
+ hasAnyDiscount = true;
 
-        if (isSecondDiscounted) {
-          ctx.textAlign = 'center';
-          ctx.fillStyle = '#64748b';
-          const beforeStr = 'Before: ' + formatRp(normal);
-          const bw = drawAutoFitText(ctx, beforeStr, midX, priceTop + 40, pW - 12, '600', 25, 18);
-          ctx.strokeStyle = '#94a3b8';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(midX - bw / 2, priceTop + 40);
-          ctx.lineTo(midX + bw / 2, priceTop + 40);
-          ctx.stroke();
+ ctx.textAlign = 'center';
+ ctx.fillStyle = '#64748b';
+ const beforeStr = 'Before: ' + formatRp(normal);
+ const bw = drawAutoFitText(ctx, beforeStr, midX, priceTop + 40, pW - 12, '600', 26, 18);
+ ctx.strokeStyle = '#94a3b8';
+ ctx.lineWidth = 2.5;
+ ctx.beginPath();
+ ctx.moveTo(midX - bw / 2, priceTop + 40);
+ ctx.lineTo(midX + bw / 2, priceTop + 40);
+ ctx.stroke();
 
-          drawRoundRect(ctx, pX, priceTop + 76, pW, 88, 16, '#f0fdfa', '#0d9488', 4);
-          ctx.fillStyle = '#0d9488';
-          drawAutoFitText(ctx, formatRp(p2), midX, priceTop + 120, pW - 28, '900', 38, 22);
-        } else {
-          drawRoundRect(ctx, pX, priceTop + 34, pW, 82, 16, '#0b2d52', null);
-          ctx.fillStyle = '#ffffff';
-          drawAutoFitText(ctx, formatRp(normal), midX, priceTop + 75, pW - 28, '900', 34, 22);
+ drawRoundRect(ctx, pX, priceTop + 76, pW, 88, 16, '#fff7ed', '#ef6c20', 4);
+ ctx.fillStyle = '#ef6c20';
+ drawAutoFitText(ctx, formatRp(p1), midX, priceTop + 120, pW - 28, '900', 38, 22);
+ } else if (it.promoType === 'BOGO') {
+ const isFreeItem = bothBogo && idx === cheaperIdx;
+ totalEffective += isFreeItem ? 0 : normal;
+ if (isFreeItem) hasAnyDiscount = true;
 
-          drawRoundRect(ctx, pX, priceTop + 132, pW, 56, 12, '#f0fdfa', '#0d9488', 3);
-          ctx.fillStyle = '#0d9488';
-          drawAutoFitText(ctx, 'Item ke-2 (Termurah): -' + d2 + '%', midX, priceTop + 160, pW - 24, '800', 21, 15);
-        }
-      } else {
-        totalEffective += normal;
-        drawRoundRect(ctx, pX, priceTop + 70, pW, 84, 16, '#0b2d52', null);
-        ctx.fillStyle = '#ffffff';
-        drawAutoFitText(ctx, formatRp(normal), midX, priceTop + 112, pW - 28, '900', 34, 22);
-      }
-    });
+ if (isFreeItem) {
+ ctx.textAlign = 'center';
+ ctx.fillStyle = '#64748b';
+ const beforeStr = 'Before: ' + formatRp(normal);
+ const bw = drawAutoFitText(ctx, beforeStr, midX, priceTop + 40, pW - 12, '600', 25, 18);
+ ctx.strokeStyle = '#94a3b8';
+ ctx.lineWidth = 2.5;
+ ctx.beginPath();
+ ctx.moveTo(midX - bw / 2, priceTop + 40);
+ ctx.lineTo(midX + bw / 2, priceTop + 40);
+ ctx.stroke();
 
-    // Floating Plus Badge
-    const plusSize = 78;
-    drawRoundRect(ctx, W / 2 - plusSize / 2, cardY + 272 - plusSize / 2, plusSize, plusSize, 18, '#ef6c20', '#edf3fb', 6);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 50px system-ui, -apple-system, sans-serif';
-    ctx.fillText('+', W / 2, cardY + 272);
+ drawRoundRect(ctx, pX, priceTop + 76, pW, 88, 16, '#eef2ff', '#4f46e5', 4);
+ ctx.fillStyle = '#4f46e5';
+ drawAutoFitText(ctx, 'GRATIS (Rp 0)', midX, priceTop + 120, pW - 28, '900', 34, 20);
+ } else {
+ drawRoundRect(ctx, pX, priceTop + 34, pW, 82, 16, '#0b2d52', null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, formatRp(normal), midX, priceTop + 75, pW - 28, '900', 34, 22);
 
-    // 5. Total Hemat Box
-    const totY = 1442, totH = 186;
-    drawRoundRect(ctx, 56, totY, W - 112, totH, 24, '#0b2d52', null);
-    ctx.fillStyle = '#e2e8f0';
-    drawAutoFitText(ctx, 'TOTAL HEMAT BELI 2 ITEM SEKALIGUS:', W / 2, totY + 56, W - 160, '800', 30, 22);
+ drawRoundRect(ctx, pX, priceTop + 132, pW, 56, 12, '#eef2ff', '#4f46e5', 3);
+ ctx.fillStyle = '#4f46e5';
+ drawAutoFitText(ctx, 'Beli 2: Bayar Termahal', midX, priceTop + 160, pW - 24, '800', 22, 16);
+ }
+ } else if (it.promoType === 'SECOND_DISC') {
+ const d2 = it.disc2Pct || 0;
+ const p2 = it.price2 || Math.round(normal * (1 - d2 / 100));
+ const isSecondDiscounted = bothSecondDisc && idx === cheaperIdx;
+ totalEffective += isSecondDiscounted ? p2 : normal;
+ if (isSecondDiscounted) hasAnyDiscount = true;
 
-    const beforeTxt = 'Before: ' + formatRp(totalBefore);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#cbd5e1';
-    const bwTot = drawAutoFitText(ctx, beforeTxt, 102, totY + 126, 405, '600', 34, 22);
+ if (isSecondDiscounted) {
+ ctx.textAlign = 'center';
+ ctx.fillStyle = '#64748b';
+ const beforeStr = 'Before: ' + formatRp(normal);
+ const bw = drawAutoFitText(ctx, beforeStr, midX, priceTop + 40, pW - 12, '600', 25, 18);
+ ctx.strokeStyle = '#94a3b8';
+ ctx.lineWidth = 2.5;
+ ctx.beginPath();
+ ctx.moveTo(midX - bw / 2, priceTop + 40);
+ ctx.lineTo(midX + bw / 2, priceTop + 40);
+ ctx.stroke();
 
-    if (hasAnyDiscount && totalEffective < totalBefore) {
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(100, totY + 126);
-      ctx.lineTo(104 + bwTot, totY + 126);
-      ctx.stroke();
-    }
+ drawRoundRect(ctx, pX, priceTop + 76, pW, 88, 16, '#f0fdfa', '#0d9488', 4);
+ ctx.fillStyle = '#0d9488';
+ drawAutoFitText(ctx, formatRp(p2), midX, priceTop + 120, pW - 28, '900', 38, 22);
+ } else {
+ drawRoundRect(ctx, pX, priceTop + 34, pW, 82, 16, '#0b2d52', null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, formatRp(normal), midX, priceTop + 75, pW - 28, '900', 34, 22);
 
-    const afterPrefix = both50 ? 'After (50%): ' : (bothBogo ? 'Bayar (BOGO): ' : 'Total: ');
-    const afterTxt = afterPrefix + formatRp(totalEffective) + '!';
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#ff8a3d';
-    drawAutoFitText(ctx, afterTxt, W - 102, totY + 126, 455, '900', 40, 24);
-    ctx.textAlign = 'center';
+ drawRoundRect(ctx, pX, priceTop + 132, pW, 56, 12, '#f0fdfa', '#0d9488', 3);
+ ctx.fillStyle = '#0d9488';
+ drawAutoFitText(ctx, 'Item ke-2 (Termurah): -' + d2 + '%', midX, priceTop + 160, pW - 24, '800', 21, 15);
+ }
+ } else {
+ totalEffective += normal;
+ drawRoundRect(ctx, pX, priceTop + 70, pW, 84, 16, '#0b2d52', null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, formatRp(normal), midX, priceTop + 112, pW - 28, '900', 34, 22);
+ }
+ });
 
-    // 6. Footer Paten
-    drawPosterFooter(ctx, W, 1662, 1752);
-  });
+ // Floating Plus Badge
+ const plusSize = 78;
+ drawRoundRect(ctx, W / 2 - plusSize / 2, cardY + 262 - plusSize / 2, plusSize, plusSize, 18, '#ef6c20', '#edf3fb', 6);
+ ctx.fillStyle = '#ffffff';
+ ctx.font = '900 50px system-ui, -apple-system, sans-serif';
+ ctx.fillText('+', W / 2, cardY + 262);
+
+ // 5. Total Hemat Box (Adaptif!)
+ const totY = 1442, totH = 186;
+ const savedAmt = Math.max(0, totalBefore - totalEffective);
+ drawRoundRect(ctx, 56, totY, W - 112, totH, 24, '#0b2d52', null);
+ ctx.fillStyle = savedAmt > 0 ? '#86efac' : '#e2e8f0';
+ const totHeading = savedAmt > 0
+ ? ('BELI 2 ITEM • HEMAT ' + formatRp(savedAmt) + '!')
+ : 'TOTAL HARGA 2 ITEM:';
+ drawAutoFitText(ctx, totHeading, W / 2, totY + 56, W - 150, '800', 30, 21);
+
+ if (savedAmt > 0) {
+ const beforeTxt = 'Before: ' + formatRp(totalBefore);
+ ctx.textAlign = 'left';
+ ctx.fillStyle = '#cbd5e1';
+ const bwTot = drawAutoFitText(ctx, beforeTxt, 102, totY + 126, 405, '600', 34, 21);
+ ctx.strokeStyle = '#cbd5e1';
+ ctx.lineWidth = 3;
+ ctx.beginPath();
+ ctx.moveTo(100, totY + 126);
+ ctx.lineTo(104 + bwTot, totY + 126);
+ ctx.stroke();
+
+ const afterPrefix = both50
+ ? 'After (50%): '
+ : (bothBogo
+ ? 'Bayar (BOGO): '
+ : (bothSecondDisc
+ ? ('Ke-2 (-' + (it1.disc2Pct || 0) + '%): ')
+ : (crossMatch ? 'Combo: ' : 'Total: ')));
+ const afterTxt = afterPrefix + formatRp(totalEffective) + '!';
+ ctx.textAlign = 'right';
+ ctx.fillStyle = '#ff8a3d';
+ drawAutoFitText(ctx, afterTxt, W - 102, totY + 126, 455, '900', 40, 22);
+ ctx.textAlign = 'center';
+ } else {
+ ctx.textAlign = 'center';
+ ctx.fillStyle = '#ff8a3d';
+ drawAutoFitText(ctx, formatRp(totalEffective), W / 2, totY + 126, W - 160, '900', 46, 26);
+ }
+
+ // 6. Footer Paten
+ drawPosterFooter(ctx, W, 1662, 1752);
+ });
 }
 
 function downloadMixMatchPoster() {
-  if (!mmSelected[1] && !mmSelected[2]) {
-    showToast('Pilih minimal 1 produk terlebih dahulu.');
-    return;
-  }
-  const canvas = document.getElementById('mmPosterCanvas');
-  const link = document.createElement('a');
-  const g1 = mmSelected[1] ? mmSelected[1].generic : 'item1';
-  const g2 = mmSelected[2] ? mmSelected[2].generic : 'item2';
-  link.download = 'Story_MixMatch_' + g1 + '_' + g2 + '.png';
-  link.href = canvas.toDataURL('image/png');
-  link.click();
-  showToast('Poster Story (1080x1920 PNG) berhasil disimpan!');
+ if (!mmSelected[1] && !mmSelected[2]) {
+ showToast('Pilih minimal 1 produk terlebih dahulu.');
+ return;
+ }
+ const canvas = document.getElementById('mmPosterCanvas');
+ const link = document.createElement('a');
+ const g1 = mmSelected[1] ? mmSelected[1].generic : 'item1';
+ const g2 = mmSelected[2] ? mmSelected[2].generic : 'item2';
+ link.download = 'Story_MixMatch_' + g1 + '_' + g2 + '.png';
+ link.href = canvas.toDataURL('image/png');
+ link.click();
+ showToast('Poster Story (1080x1920 PNG) berhasil disimpan!');
 }
 
 // ================= SINGLE HIGHLIGHT POSTER (1 PRODUK) =================
 let spSelectedItem = null;
 
 function openSinglePosterCard(event, encodedKey) {
-  event.stopPropagation();
-  const key = decodeURIComponent(encodedKey);
-  const item = allItems.find(function(x) { return x.key === key; });
-  if (item) openSinglePosterModal(item);
+ event.stopPropagation();
+ const key = decodeURIComponent(encodedKey);
+ const item = allItems.find(function(x) { return x.key === key; });
+ if (item) openSinglePosterModal(item);
 }
 
 function openSinglePosterFromModal() {
-  if (!currentModalItem) return;
-  const item = currentModalItem;
-  closeProductModal();
-  openSinglePosterModal(item);
+ if (!currentModalItem) return;
+ const item = currentModalItem;
+ closeProductModal();
+ openSinglePosterModal(item);
 }
 
 function openSinglePosterModal(item) {
-  if (!isAdminViewActive()) {
-    openAdminModal();
-    return;
-  }
-  spSelectedItem = item;
-  document.getElementById('spSelectedName').textContent = item.name;
-  document.getElementById('spSelectedMeta').textContent = item.generic + ' • ' + item.color + ' • Size: ' + item.sizes + ' • ' + formatRp(item.normalPrice);
+ if (!isAdminViewActive()) {
+ openAdminModal();
+ return;
+ }
+ spSelectedItem = item;
+ document.getElementById('spSelectedName').textContent = item.name;
+ document.getElementById('spSelectedMeta').textContent = item.generic + ' • ' + item.color + ' • Size: ' + item.sizes + ' • ' + formatRp(item.normalPrice);
 
-  const badgeInput = document.getElementById('spBadgeText');
-  if (item.promoType === 'BOGO') {
-    badgeInput.value = 'PROMO BUY 1 GET 1 FREE';
-  } else if (item.promoType === 'SECOND_DISC') {
-    badgeInput.value = 'PROMO ITEM KE-2 DISKON ' + (item.disc2Pct || 0) + '%';
-  } else if (item.promoType === 'TIERED') {
-    badgeInput.value = 'PROMO ' + (item.promoLabel || 'MIX 30%/50%');
-  } else if (item.promoType === 'SINGLE_DISC') {
-    badgeInput.value = 'SPECIAL PROMO ' + (item.promoLabel || ('DISC ' + item.disc1Pct + '%'));
-  } else {
-    badgeInput.value = 'READY STOCK • EIGER DIPONEGORO';
-  }
+ const badgeInput = document.getElementById('spBadgeText');
+ if (item.promoType === 'BOGO') {
+ badgeInput.value = 'PROMO BUY 1 GET 1 FREE';
+ } else if (item.promoType === 'SECOND_DISC') {
+ badgeInput.value = 'PROMO ITEM KE-2 DISKON ' + (item.disc2Pct || 0) + '%';
+ } else if (item.promoType === 'TIERED') {
+ badgeInput.value = 'PROMO ' + (item.promoLabel || 'MIX 30%/50%');
+ } else if (item.promoType === 'SINGLE_DISC') {
+ badgeInput.value = 'SPECIAL PROMO ' + (item.promoLabel || ('DISC ' + item.disc1Pct + '%'));
+ } else {
+ badgeInput.value = 'READY STOCK • EIGER DIPONEGORO';
+ }
 
-  document.getElementById('singlePosterModal').classList.remove('hidden');
-  document.body.classList.add('overflow-hidden');
-  renderSinglePoster();
+ document.getElementById('singlePosterModal').classList.remove('hidden');
+ document.body.classList.add('overflow-hidden');
+ renderSinglePoster();
 
-  if (item.hasPhoto && !photoCache[item.key]) {
-    callBackend('getPhotosByKeys', [item.key])
-      .then(function(map) {
-        if (map && map[item.key]) {
-          photoCache[item.key] = map[item.key];
-          renderSinglePoster();
-        }
-      })
-      .catch(function() {});
-  }
+ if (item.hasPhoto && !photoCache[item.key]) {
+ callBackend('getPhotosByKeys', [item.key])
+ .then(function(map) {
+ if (map && map[item.key]) {
+ photoCache[item.key] = map[item.key];
+ renderSinglePoster();
+ }
+ })
+ .catch(function() {});
+ }
 }
 
 function closeSinglePosterModal() {
-  const m = document.getElementById('singlePosterModal');
-  if (m) m.classList.add('hidden');
-  document.body.classList.remove('overflow-hidden');
+ const m = document.getElementById('singlePosterModal');
+ if (m) m.classList.add('hidden');
+ document.body.classList.remove('overflow-hidden');
 }
 
 function renderSinglePoster() {
-  const canvas = document.getElementById('spPosterCanvas');
-  if (!canvas || !spSelectedItem) return;
-  const ctx = canvas.getContext('2d');
-  const W = 1080, H = 1920;
-  const it = spSelectedItem;
+ const canvas = document.getElementById('spPosterCanvas');
+ if (!canvas || !spSelectedItem) return;
+ const ctx = canvas.getContext('2d');
+ const W = 1080, H = 1920;
+ const it = spSelectedItem;
 
-  loadImgPromise(photoCache[it.key] || null).then(function(img) {
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#edf3fb';
-    ctx.fillRect(0, 0, W, H);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+ loadImgPromise(photoCache[it.key] || null).then(function(img) {
+ ctx.clearRect(0, 0, W, H);
+ ctx.fillStyle = '#edf3fb';
+ ctx.fillRect(0, 0, W, H);
+ ctx.textAlign = 'center';
+ ctx.textBaseline = 'middle';
 
-    // 1. Header Store
-    drawRoundRect(ctx, 56, 64, W - 112, 132, 22, '#ffffff', null);
-    ctx.fillStyle = '#0b2d52';
-    ctx.font = '900 35px system-ui, -apple-system, sans-serif';
-    ctx.fillText('EIGER ADVENTURE STORE', W / 2, 108);
-    ctx.fillText('DIPONEGORO SURABAYA', W / 2, 152);
+ // 1. Header Store
+ drawRoundRect(ctx, 56, 64, W - 112, 132, 22, '#ffffff', null);
+ ctx.fillStyle = '#0b2d52';
+ ctx.font = '900 35px system-ui, -apple-system, sans-serif';
+ ctx.fillText('EIGER ADVENTURE STORE', W / 2, 108);
+ ctx.fillText('DIPONEGORO SURABAYA', W / 2, 152);
 
-    // 2. Badge Promo / Ready Stock
-    const badgeTxt = (document.getElementById('spBadgeText').value.trim() || 'READY STOCK').toUpperCase();
-    const bannerColor = it.promoType === 'BOGO'
-      ? '#4f46e5'
-      : (it.promoType === 'SECOND_DISC' ? '#0d9488' : (it.promoType !== 'NORMAL' ? '#ef6c20' : '#0b2d52'));
-    drawRoundRect(ctx, 56, 224, W - 112, 76, 16, bannerColor, null);
-    ctx.fillStyle = '#ffffff';
-    drawAutoFitText(ctx, badgeTxt, W / 2, 262, W - 156, '900', 30, 18);
+ // 2. Badge Promo / Ready Stock
+ const badgeTxt = (document.getElementById('spBadgeText').value.trim() || 'READY STOCK').toUpperCase();
+ const bannerColor = it.promoType === 'BOGO'
+ ? '#4f46e5'
+ : (it.promoType === 'SECOND_DISC' ? '#0d9488' : (it.promoType !== 'NORMAL' ? '#ef6c20' : '#0b2d52'));
+ drawRoundRect(ctx, 56, 224, W - 112, 76, 16, bannerColor, null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, badgeTxt, W / 2, 262, W - 156, '900', 30, 18);
 
-    // 3. Main Card
-    const cardX = 56, cardY = 330, cardW = W - 112, cardH = 1280;
-    drawRoundRect(ctx, cardX, cardY, cardW, cardH, 30, '#ffffff', '#dbe4f0', 4);
+ // 3. Main Card
+ const cardX = 56, cardY = 330, cardW = W - 112, cardH = 1280;
+ drawRoundRect(ctx, cardX, cardY, cardW, cardH, 30, '#ffffff', '#dbe4f0', 4);
 
-    // Photo Frame
-    const pX = cardX + 44, pY = cardY + 44, pW = cardW - 88, pH = 740;
-    drawRoundRect(ctx, pX, pY, pW, pH, 24, '#ffffff', '#0b2d52', 5);
+ // Photo Frame
+ const pX = cardX + 44, pY = cardY + 44, pW = cardW - 88, pH = 740;
+ drawRoundRect(ctx, pX, pY, pW, pH, 24, '#ffffff', '#0b2d52', 5);
 
-    if (img) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(pX + 20, pY + 4);
-      ctx.arcTo(pX + pW - 4, pY + 4, pX + pW - 4, pY + pH - 4, 18);
-      ctx.arcTo(pX + pW - 4, pY + pH - 4, pX + 4, pY + pH - 4, 18);
-      ctx.arcTo(pX + 4, pY + pH - 4, pX + 4, pY + 4, 18);
-      ctx.arcTo(pX + 4, pY + 4, pX + pW - 4, pY + 4, 18);
-      ctx.closePath();
-      ctx.clip();
+ if (img) {
+ ctx.save();
+ ctx.beginPath();
+ ctx.moveTo(pX + 20, pY + 4);
+ ctx.arcTo(pX + pW - 4, pY + 4, pX + pW - 4, pY + pH - 4, 18);
+ ctx.arcTo(pX + pW - 4, pY + pH - 4, pX + 4, pY + pH - 4, 18);
+ ctx.arcTo(pX + 4, pY + pH - 4, pX + 4, pY + 4, 18);
+ ctx.arcTo(pX + 4, pY + 4, pX + pW - 4, pY + 4, 18);
+ ctx.closePath();
+ ctx.clip();
 
-      const scale = Math.min((pW - 24) / img.width, (pH - 24) / img.height);
-      const dw = img.width * scale;
-      const dh = img.height * scale;
-      ctx.drawImage(img, pX + (pW - dw) / 2, pY + (pH - dh) / 2, dw, dh);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '700 32px system-ui, -apple-system, sans-serif';
-      ctx.fillText('Belum ada foto produk', W / 2, pY + pH / 2);
-    }
+ const scale = Math.min((pW - 24) / img.width, (pH - 24) / img.height);
+ const dw = img.width * scale;
+ const dh = img.height * scale;
+ ctx.drawImage(img, pX + (pW - dw) / 2, pY + (pH - dh) / 2, dw, dh);
+ ctx.restore();
+ } else {
+ ctx.fillStyle = '#94a3b8';
+ ctx.font = '700 32px system-ui, -apple-system, sans-serif';
+ ctx.fillText('Belum ada foto produk', W / 2, pY + pH / 2);
+ }
 
-    // Badge promo di pojok kiri atas bingkai foto
-    drawPhotoPromoBadge(ctx, it, pX, pY, pW, true);
+ // Badge promo di pojok kiri atas bingkai foto
+ if (it.promoType !== 'NORMAL') {
+ drawPhotoPromoBadge(ctx, it, pX, pY, pW, true);
+ } else if (it.crossPromoBadges && it.crossPromoBadges.length > 0) {
+ const cb0 = it.crossPromoBadges[0];
+ const cbLabel = cb0.role === 'REWARD' ? ('COMBO -' + cb0.pct + '%') : ('COMBO ' + cb0.name);
+ drawCustomPhotoBadge(ctx, cbLabel, '#9333ea', pX, pY, pW, true);
+ }
 
-    // Generic, Warna & Size
-    ctx.fillStyle = '#64748b';
-    drawAutoFitText(ctx, it.generic + ' • ' + it.color + ' • Size: ' + it.sizes, W / 2, pY + pH + 44, pW, '700', 26, 17, 'monospace');
+ // Generic, Warna & Size
+ ctx.fillStyle = '#64748b';
+ drawAutoFitText(ctx, it.generic + ' • ' + it.color + ' • Size: ' + it.sizes, W / 2, pY + pH + 44, pW, '700', 26, 17, 'monospace');
 
-    // Nama Produk
-    ctx.fillStyle = '#0b2d52';
-    ctx.font = '900 40px system-ui, -apple-system, sans-serif';
-    drawWrappedCenteredText(ctx, it.name.toUpperCase(), W / 2, pY + pH + 124, pW, 48, 2);
+ // Nama Produk
+ ctx.fillStyle = '#0b2d52';
+ ctx.font = '900 40px system-ui, -apple-system, sans-serif';
+ drawWrappedCenteredText(ctx, it.name.toUpperCase(), W / 2, pY + pH + 124, pW, 48, 2);
 
-    // Price Area
-    const priceY = cardY + 980;
-    const normal = it.normalPrice || 0;
+ // Price Area
+ const priceY = cardY + 980;
+ const normal = it.normalPrice || 0;
 
-    if (it.promoType === 'TIERED') {
-      const d1 = it.disc1Pct || 30;
-      const d2 = it.disc2Pct || 50;
-      const p1 = it.price1 || Math.round(normal * (1 - d1 / 100));
-      const p2 = it.price2 || Math.round(normal * (1 - d2 / 100));
-      const mq = it.minQty || 2;
+ if (it.promoType === 'TIERED') {
+ const d1 = it.disc1Pct || 30;
+ const d2 = it.disc2Pct || 50;
+ const p1 = it.price1 || Math.round(normal * (1 - d1 / 100));
+ const p2 = it.price2 || Math.round(normal * (1 - d2 / 100));
+ const mq = it.minQty || 2;
 
-      ctx.fillStyle = '#64748b';
-      const bTxt = 'Harga Normal: ' + formatRp(normal);
-      const bw = drawAutoFitText(ctx, bTxt, W / 2, priceY, pW - 24, '600', 30, 20);
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(W / 2 - bw / 2, priceY);
-      ctx.lineTo(W / 2 + bw / 2, priceY);
-      ctx.stroke();
+ ctx.fillStyle = '#64748b';
+ const bTxt = 'Harga Normal: ' + formatRp(normal);
+ const bw = drawAutoFitText(ctx, bTxt, W / 2, priceY, pW - 24, '600', 30, 20);
+ ctx.strokeStyle = '#64748b';
+ ctx.lineWidth = 3;
+ ctx.beginPath();
+ ctx.moveTo(W / 2 - bw / 2, priceY);
+ ctx.lineTo(W / 2 + bw / 2, priceY);
+ ctx.stroke();
 
-      const boxW = (pW - 24) / 2;
-      drawRoundRect(ctx, pX, priceY + 46, boxW, 120, 18, '#eef4fb', '#0b2d52', 4);
-      ctx.fillStyle = '#0b2d52';
-      drawAutoFitText(ctx, 'Beli 1 Item (' + d1 + '%)', pX + boxW / 2, priceY + 84, boxW - 24, '700', 24, 18);
-      drawAutoFitText(ctx, formatRp(p1), pX + boxW / 2, priceY + 132, boxW - 24, '900', 36, 22);
+ const boxW = (pW - 24) / 2;
+ drawRoundRect(ctx, pX, priceY + 46, boxW, 120, 18, '#eef4fb', '#0b2d52', 4);
+ ctx.fillStyle = '#0b2d52';
+ drawAutoFitText(ctx, 'Beli 1 Item (' + d1 + '%)', pX + boxW / 2, priceY + 84, boxW - 24, '700', 24, 18);
+ drawAutoFitText(ctx, formatRp(p1), pX + boxW / 2, priceY + 132, boxW - 24, '900', 36, 22);
 
-      drawRoundRect(ctx, pX + boxW + 24, priceY + 46, boxW, 120, 18, '#fff7ed', '#ef6c20', 4);
-      ctx.fillStyle = '#ef6c20';
-      drawAutoFitText(ctx, 'Beli ' + mq + '+ Item (' + d2 + '%)', pX + boxW + 24 + boxW / 2, priceY + 84, boxW - 24, '700', 24, 18);
-      drawAutoFitText(ctx, formatRp(p2), pX + boxW + 24 + boxW / 2, priceY + 132, boxW - 24, '900', 36, 22);
-    } else if (it.promoType === 'SINGLE_DISC') {
-      const p1 = it.price1 || Math.round(normal * (1 - (it.disc1Pct || 0) / 100));
-      ctx.fillStyle = '#64748b';
-      const bTxt = 'Before: ' + formatRp(normal);
-      const bw = drawAutoFitText(ctx, bTxt, W / 2, priceY + 8, pW - 24, '600', 32, 20);
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(W / 2 - bw / 2, priceY + 8);
-      ctx.lineTo(W / 2 + bw / 2, priceY + 8);
-      ctx.stroke();
+ drawRoundRect(ctx, pX + boxW + 24, priceY + 46, boxW, 120, 18, '#fff7ed', '#ef6c20', 4);
+ ctx.fillStyle = '#ef6c20';
+ drawAutoFitText(ctx, 'Beli ' + mq + '+ Item (' + d2 + '%)', pX + boxW + 24 + boxW / 2, priceY + 84, boxW - 24, '700', 24, 18);
+ drawAutoFitText(ctx, formatRp(p2), pX + boxW + 24 + boxW / 2, priceY + 132, boxW - 24, '900', 36, 22);
+ } else if (it.promoType === 'SINGLE_DISC') {
+ const p1 = it.price1 || Math.round(normal * (1 - (it.disc1Pct || 0) / 100));
+ ctx.fillStyle = '#64748b';
+ const bTxt = 'Before: ' + formatRp(normal);
+ const bw = drawAutoFitText(ctx, bTxt, W / 2, priceY + 8, pW - 24, '600', 32, 20);
+ ctx.strokeStyle = '#64748b';
+ ctx.lineWidth = 3;
+ ctx.beginPath();
+ ctx.moveTo(W / 2 - bw / 2, priceY + 8);
+ ctx.lineTo(W / 2 + bw / 2, priceY + 8);
+ ctx.stroke();
 
-      // Frame oranye fokus nominal harga akhir saja (badge diskon ada di foto)
-      drawRoundRect(ctx, pX, priceY + 48, pW, 118, 20, '#ef6c20', null);
-      ctx.fillStyle = '#ffffff';
-      drawAutoFitText(ctx, formatRp(p1), W / 2, priceY + 107, pW - 48, '900', 54, 30);
-    } else if (it.promoType === 'BOGO') {
-      drawRoundRect(ctx, pX, priceY + 4, pW, 102, 18, '#0b2d52', null);
-      ctx.fillStyle = '#ffffff';
-      drawAutoFitText(ctx, formatRp(normal), W / 2, priceY + 55, pW - 48, '900', 48, 28);
+ // Frame oranye fokus nominal harga akhir saja (badge diskon ada di foto)
+ drawRoundRect(ctx, pX, priceY + 48, pW, 118, 20, '#ef6c20', null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, formatRp(p1), W / 2, priceY + 107, pW - 48, '900', 54, 30);
+ } else if (it.promoType === 'BOGO') {
+ drawRoundRect(ctx, pX, priceY + 4, pW, 102, 18, '#0b2d52', null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, formatRp(normal), W / 2, priceY + 55, pW - 48, '900', 48, 28);
 
-      drawRoundRect(ctx, pX, priceY + 122, pW, 64, 14, '#eef2ff', '#4f46e5', 4);
-      ctx.fillStyle = '#4f46e5';
-      drawAutoFitText(ctx, 'BUY 1 GET 1 FREE • Beli 2 Bayar Harga Termahal!', W / 2, priceY + 154, pW - 36, '800', 26, 18);
-    } else if (it.promoType === 'SECOND_DISC') {
-      const d2 = it.disc2Pct || 0;
-      const p2 = it.price2 || Math.round(normal * (1 - d2 / 100));
-      drawRoundRect(ctx, pX, priceY + 4, pW, 102, 18, '#0b2d52', null);
-      ctx.fillStyle = '#ffffff';
-      drawAutoFitText(ctx, formatRp(normal), W / 2, priceY + 55, pW - 48, '900', 48, 28);
+ drawRoundRect(ctx, pX, priceY + 122, pW, 64, 14, '#eef2ff', '#4f46e5', 4);
+ ctx.fillStyle = '#4f46e5';
+ drawAutoFitText(ctx, 'BUY 1 GET 1 FREE • Beli 2 Bayar Harga Termahal!', W / 2, priceY + 154, pW - 36, '800', 26, 18);
+ } else if (it.promoType === 'SECOND_DISC') {
+ const d2 = it.disc2Pct || 0;
+ const p2 = it.price2 || Math.round(normal * (1 - d2 / 100));
+ drawRoundRect(ctx, pX, priceY + 4, pW, 102, 18, '#0b2d52', null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, formatRp(normal), W / 2, priceY + 55, pW - 48, '900', 48, 28);
 
-      drawRoundRect(ctx, pX, priceY + 122, pW, 64, 14, '#f0fdfa', '#0d9488', 4);
-      ctx.fillStyle = '#0d9488';
-      drawAutoFitText(ctx, 'Item ke-2 (Termurah) Diskon ' + d2 + '%: ' + formatRp(p2), W / 2, priceY + 154, pW - 36, '800', 26, 18);
-    } else {
-      drawRoundRect(ctx, pX, priceY + 34, pW, 124, 20, '#0b2d52', null);
-      ctx.fillStyle = '#ffffff';
-      drawAutoFitText(ctx, formatRp(normal), W / 2, priceY + 96, pW - 48, '900', 50, 28);
-    }
+ drawRoundRect(ctx, pX, priceY + 122, pW, 64, 14, '#f0fdfa', '#0d9488', 4);
+ ctx.fillStyle = '#0d9488';
+ drawAutoFitText(ctx, 'Item ke-2 (Termurah) Diskon ' + d2 + '%: ' + formatRp(p2), W / 2, priceY + 154, pW - 36, '800', 26, 18);
+ } else if (it.crossPromoBadges && it.crossPromoBadges.length > 0) {
+ const cb = it.crossPromoBadges[0];
+ const cbNote = cb.role === 'TRIGGER'
+ ? (cb.name + ': Tambah ' + cb.rewardLabel + ' diskon ' + cb.pct + '%!')
+ : (cb.name + ': Diskon ' + cb.pct + '% jika beli ' + cb.triggerLabel + '!');
+ drawRoundRect(ctx, pX, priceY + 4, pW, 102, 18, '#0b2d52', null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, formatRp(normal), W / 2, priceY + 55, pW - 48, '900', 48, 28);
 
-    // Catatan Opsional
-    const noteTxt = document.getElementById('spSubNote').value.trim();
-    if (noteTxt) {
-      ctx.fillStyle = '#475569';
-      drawAutoFitText(ctx, noteTxt, W / 2, cardY + cardH - 54, pW, '700', 24, 16);
-    }
+ drawRoundRect(ctx, pX, priceY + 122, pW, 64, 14, '#faf5ff', '#9333ea', 4);
+ ctx.fillStyle = '#7e22ce';
+ drawAutoFitText(ctx, cbNote, W / 2, priceY + 154, pW - 36, '800', 25, 16);
+ } else {
+ drawRoundRect(ctx, pX, priceY + 34, pW, 124, 20, '#0b2d52', null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, formatRp(normal), W / 2, priceY + 96, pW - 48, '900', 50, 28);
+ }
 
-    // 4. Footer Paten
-    drawPosterFooter(ctx, W, 1644, 1734);
-  });
+ // Catatan Opsional
+ const noteTxt = document.getElementById('spSubNote').value.trim();
+ if (noteTxt) {
+ ctx.fillStyle = '#475569';
+ drawAutoFitText(ctx, noteTxt, W / 2, cardY + cardH - 54, pW, '700', 24, 16);
+ }
+
+ // 4. Footer Paten
+ drawPosterFooter(ctx, W, 1644, 1734);
+ });
 }
 
 function downloadSinglePoster() {
@@ -1616,7 +1790,24 @@ function downloadSinglePoster() {
  return;
  }
 
+ if (forceRefresh) {
+ Object.keys(skuCache).forEach(function(k) { delete skuCache[k]; });
+ }
  allItems = (res.items || []).map(function(it) {
+ it.sizes = formatSortedSizes(it.sizes);
+ it.crossPromoBadges = [];
+ if (Array.isArray(it.sizeSkus) && it.sizeSkus.length > 0) {
+ it.sizeSkus = it.sizeSkus.map(function(sk) {
+ const sz = sk.s || 'All Size';
+ return {
+ skuCode: sk.c || it.defaultSkuCode || it.generic,
+ skuName: sk.n || (it.name + ', ' + it.color + ', ' + sz),
+ size: sz,
+ stock: Number(sk.q) || 0
+ };
+ }).sort(function(a, b) { return compareSizes(a.size, b.size); });
+ if (it.sizeSkus.length > 1) it.hasMultiSize = true;
+ }
  if (it.basePromoType === undefined) {
  it.basePromoType = it.promoType || 'NORMAL';
  it.basePromoGroupId = it.promoGroupId || '';
@@ -1638,9 +1829,11 @@ function downloadSinglePoster() {
 
  discountCapMap = (res.discountCaps && typeof res.discountCaps === 'object') ? res.discountCaps : {};
  bogoKeySet = new Set(Array.isArray(res.bogoKeys) ? res.bogoKeys : []);
+ sheetKeysMap = (res.sheetKeysMap && typeof res.sheetKeysMap === 'object') ? res.sheetKeysMap : {};
+ rebuildSheetKeySets();
  if (Array.isArray(res.promoRules)) {
  allPromoRules = res.promoRules;
- currentPromoSignature = res.promoSignature || JSON.stringify({ r: allPromoRules, c: discountCapMap, b: Array.from(bogoKeySet) });
+ currentPromoSignature = res.promoSignature || JSON.stringify({ r: allPromoRules, c: discountCapMap, b: Array.from(bogoKeySet), s: sheetKeysMap });
  } else {
  allPromoRules = []
  .concat((res.cashbackRules || []).map(function(r) { return Object.assign({ kind: 'CASHBACK', startDate: '', endDate: '', days: [], startMin: null, endMin: null, timeLabel: '' }, r); }))
@@ -1651,7 +1844,13 @@ function downloadSinglePoster() {
  lastPromoSyncAt = Date.now();
  populateCategoryDropdowns();
  recomputeEffectivePromos({ resetPage: true, skipToast: true });
+ updateAdminStatsBar();
+ updateFloatingCartBar();
  startPromoAutomation();
+ if (!hasAppliedDeepLink) {
+ hasAppliedDeepLink = true;
+ applyDeepLinkFromUrl();
+ }
  if (forceRefresh) showToast('Data katalog & promo berhasil diperbarui!');
  })
  .catch(function(err) {
@@ -1774,20 +1973,15 @@ function downloadSinglePoster() {
  let options = [];
 
  if (type === 'promo') {
- titleEl.textContent = 'FILTER PROMO';
- options = [
- { val: 'ALL', label: 'Semua' },
- { val: 'PROMO', label: 'Semua Promo' },
- { val: 'BOGO', label: 'BUY 1 GET 1' },
- { val: 'SECOND_DISC', label: 'Diskon Item ke-2' },
- { val: 'TIERED', label: 'DISC 30% / 50%' },
- { val: 'SINGLE_DISC', label: 'DCNP / Diskon' },
- { val: 'NORMAL', label: 'Harga Normal' }
- ];
+ titleEl.textContent = 'FILTER PROMO AKTIF';
+ options = getDynamicPromoFilterOptions();
  bodyEl.innerHTML = options.map(function(o) {
  const active = activePromoFilter === o.val;
+ const countBadge = o.count !== undefined
+ ? (' <span class="opacity-75 text-[10px]">(' + o.count.toLocaleString('id-ID') + ')</span>')
+ : '';
  return '<button type="button" onclick="pickFilterOption(\'promo\', \'' + encodeURIComponent(o.val) + '\')" class="px-3 py-1.5 rounded-lg text-xs transition '
- + (active ? 'bg-navy text-white font-bold' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold') + '">' + o.label + '</button>';
+ + (active ? 'bg-navy text-white font-bold' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold') + '">' + escapeHtml(o.label) + countBadge + '</button>';
  }).join('');
  } else if (type === 'class') {
  titleEl.textContent = 'SERIES / PRODUCT CLASS';
@@ -1846,11 +2040,15 @@ function downloadSinglePoster() {
  }
 
  function updateFilterPillLabels() {
- const promoMap = { ALL: 'Promo: Semua', PROMO: 'Semua Promo', BOGO: 'BUY 1 GET 1', SECOND_DISC: 'Diskon Item ke-2', TIERED: 'DISC 30% / 50%', SINGLE_DISC: 'DCNP / Diskon', NORMAL: 'Harga Normal' };
  const photoMap = { ALL: 'Foto: Semua', WITH: 'Foto: Ada', WITHOUT: 'Foto: Kosong' };
  const sortMap = { DEFAULT: 'Urut: Rekomendasi', PRICE_ASC: 'Urut: Termurah', PRICE_DESC: 'Urut: Termahal', STOCK_DESC: 'Urut: Stok', NAME_ASC: 'Urut: A - Z' };
 
- document.getElementById('pillPromoLabel').textContent = promoMap[activePromoFilter] || 'Promo: Semua';
+ let promoPillTxt = 'Promo: Semua';
+ if (activePromoFilter !== 'ALL') {
+ const opt = (dynamicPromoOptionsCache || []).find(function(o) { return o.val === activePromoFilter; });
+ promoPillTxt = opt ? ('Promo: ' + opt.label) : 'Promo: Semua';
+ }
+ document.getElementById('pillPromoLabel').textContent = promoPillTxt;
  document.getElementById('pillClassLabel').textContent = selectedClass ? ('Class: ' + selectedClass) : 'Series / Class';
  document.getElementById('pillPhotoLabel').textContent = photoMap[selectedPhoto] || 'Foto: Semua';
  document.getElementById('pillSortLabel').textContent = sortMap[selectedSort] || 'Urut: Rekomendasi';
@@ -1898,28 +2096,59 @@ function downloadSinglePoster() {
  const itLv3 = (it.sohLv3 || it.catLv3 || 'LAINNYA').toUpperCase();
  const itLv4 = (it.sohLv4 || it.catLv4 || itLv3).toUpperCase();
 
- if (activePromoFilter === 'PROMO' && it.promoType === 'NORMAL') return false;
- if (activePromoFilter !== 'ALL' && activePromoFilter !== 'PROMO' && it.promoType !== activePromoFilter) return false;
+ const hasCross = Boolean(it.crossPromoBadges && it.crossPromoBadges.length > 0);
+ if (activePromoFilter === 'PROMO' && it.promoType === 'NORMAL' && !hasCross) return false;
+ if (activePromoFilter === 'NORMAL' && (it.promoType !== 'NORMAL' || hasCross)) return false;
+ if (activePromoFilter.indexOf('CROSS:') === 0) {
+ const rid = activePromoFilter.slice(6);
+ if (!hasCross || !it.crossPromoBadges.some(function(b) { return b.ruleId === rid; })) return false;
+ } else if (activePromoFilter !== 'ALL' && activePromoFilter !== 'PROMO' && activePromoFilter !== 'NORMAL') {
+ if (it.promoGroupId !== activePromoFilter && it.promoType !== activePromoFilter) return false;
+ }
  if (selectedMcLv3 && itLv3 !== selectedMcLv3) return false;
  if (selectedMcLv4 && itLv4 !== selectedMcLv4) return false;
  if (selectedClass && it.productClass !== selectedClass) return false;
  if (selectedPhoto === 'WITH' && !it.hasPhoto) return false;
  if (selectedPhoto === 'WITHOUT' && it.hasPhoto) return false;
  if (q) {
- const hay = (it.name + ' ' + it.generic + ' ' + it.color + ' ' + itLv3 + ' ' + itLv4 + ' ' + it.productClass + ' ' + it.promoLabel).toLowerCase();
+ const crossNames = hasCross ? it.crossPromoBadges.map(function(b) { return b.name; }).join(' ') : '';
+ const hay = (it.name + ' ' + it.generic + ' ' + it.color + ' ' + itLv3 + ' ' + itLv4 + ' ' + it.productClass + ' ' + it.promoLabel + ' ' + (it.promoSourceLabel || '') + ' ' + crossNames).toLowerCase();
  if (hay.indexOf(q) === -1) return false;
  }
  return true;
  });
 
  if (selectedSort === 'PRICE_ASC') {
- filteredItems.sort(function(a, b) { return (a.price1 || a.normalPrice) - (b.price1 || b.normalPrice); });
+ filteredItems.sort(function(a, b) {
+ const pa = getEffectiveSortPrice(a);
+ const pb = getEffectiveSortPrice(b);
+ const va = pa > 0 ? pa : Infinity;
+ const vb = pb > 0 ? pb : Infinity;
+ if (va !== vb) return va - vb;
+ return a.name.localeCompare(b.name);
+ });
  } else if (selectedSort === 'PRICE_DESC') {
- filteredItems.sort(function(a, b) { return (b.price1 || b.normalPrice) - (a.price1 || a.normalPrice); });
+ filteredItems.sort(function(a, b) {
+ const pa = getEffectiveSortPrice(a);
+ const pb = getEffectiveSortPrice(b);
+ const va = pa > 0 ? pa : -1;
+ const vb = pb > 0 ? pb : -1;
+ if (va !== vb) return vb - va;
+ return a.name.localeCompare(b.name);
+ });
  } else if (selectedSort === 'STOCK_DESC') {
  filteredItems.sort(function(a, b) { return b.stock - a.stock; });
  } else if (selectedSort === 'NAME_ASC') {
  filteredItems.sort(function(a, b) { return a.name.localeCompare(b.name); });
+ } else {
+ // DEFAULT (Rekomendasi): Foto dulu -> Prioritas Promo (termasuk BOGO & Item ke-2) -> Nama A-Z
+ filteredItems.sort(function(a, b) {
+ if (b.hasPhoto !== a.hasPhoto) return b.hasPhoto ? 1 : -1;
+ const ra = getItemPromoSortRank(a);
+ const rb = getItemPromoSortRank(b);
+ if (rb !== ra) return rb - ra;
+ return a.name.localeCompare(b.name);
+ });
  }
 
  if (resetPage) currentPage = 1;
@@ -1968,10 +2197,156 @@ function downloadSinglePoster() {
  fetchVisiblePhotos(slice);
  }
 
- function renderProductCard(it) {
+ function findByDataAttr(attrName, attrVal, root) {
+ const scope = root || document;
+ if (typeof CSS !== 'undefined' && CSS.escape) {
+ return scope.querySelector('[' + attrName + '="' + CSS.escape(attrVal) + '"]');
+ }
+ const nodes = scope.querySelectorAll('[' + attrName + ']');
+ for (let i = 0; i < nodes.length; i++) {
+ if (nodes[i].getAttribute(attrName) === attrVal) return nodes[i];
+ }
+ return null;
+}
+
+function getItemSizeSkus(it) {
+ if (!it) return [];
+ if (skuCache[it.key] && skuCache[it.key].length > 0) {
+ return skuCache[it.key];
+ }
+ if (Array.isArray(it.sizeSkus) && it.sizeSkus.length > 0) {
+ return it.sizeSkus;
+ }
+ if (it.hasMultiSize && it.sizes) {
+ return String(it.sizes).split(',').map(function(s) {
+ const clean = s.trim();
+ return {
+ skuCode: it.defaultSkuCode || it.generic,
+ skuName: it.name + ', ' + it.color + ', ' + clean,
+ size: clean,
+ stock: it.stock,
+ _fallback: true
+ };
+ }).filter(function(x) { return Boolean(x.size); }).sort(function(a, b) { return compareSizes(a.size, b.size); });
+ }
+ return [{
+ skuCode: it.defaultSkuCode || it.generic,
+ skuName: it.defaultSkuName || (it.name + ', ' + it.color + ', ' + (it.sizes || 'All Size')),
+ size: it.sizes || 'All Size',
+ stock: it.stock
+ }];
+}
+
+function getSelectedCardSku(it) {
+ if (!it) return null;
+ const skus = getItemSizeSkus(it);
+ if (skus.length === 0) return null;
+ if (!it.hasMultiSize && skus.length === 1) return skus[0];
+ const chosenSize = cardSelectedSizeMap[it.key];
+ if (!chosenSize) return null;
+ const found = skus.find(function(s) { return s.size === chosenSize; });
+ if (!found) {
+ delete cardSelectedSizeMap[it.key];
+ return null;
+ }
+ return found;
+}
+
+function flashElementAttention(el) {
+ if (!el) return;
+ el.classList.remove('size-attn', 'ring-2', 'ring-accent', 'bg-orange-50');
+ void el.offsetWidth;
+ el.classList.add('ring-2', 'ring-accent', 'bg-orange-50', 'size-attn');
+ clearTimeout(el._attnTimer);
+ el._attnTimer = setTimeout(function() {
+ el.classList.remove('size-attn', 'ring-2', 'ring-accent', 'bg-orange-50');
+ }, 1600);
+}
+
+function syncCardSizeUI(it, selectedSku) {
+ if (!it) return;
+ const wrap = findByDataAttr('data-size-wrap', it.key);
+ if (wrap) {
+ wrap.classList.remove('size-attn', 'ring-2', 'ring-accent', 'bg-orange-50');
+ const btns = wrap.querySelectorAll('[data-size-btn]');
+ for (let i = 0; i < btns.length; i++) {
+ const isSel = Boolean(selectedSku && btns[i].getAttribute('data-size-btn') === selectedSku.size);
+ btns[i].className = isSel
+ ? 'px-1.5 py-0.5 min-w-[26px] rounded-md border border-navy bg-navy text-white text-[10px] font-bold leading-tight shadow-xs transition'
+ : 'px-1.5 py-0.5 min-w-[26px] rounded-md border border-slate-300 bg-white text-slate-700 hover:border-navy hover:text-navy text-[10px] font-bold leading-tight transition';
+ btns[i].setAttribute('aria-pressed', isSel ? 'true' : 'false');
+ }
+ }
+ const lbl = findByDataAttr('data-size-label', it.key);
+ if (lbl) {
+ lbl.textContent = selectedSku ? ('Size: ' + selectedSku.size) : 'Pilih size:';
+ lbl.className = selectedSku ? 'font-bold text-navy' : 'font-semibold text-accent';
+ }
+ const stockEl = findByDataAttr('data-stock-badge', it.key);
+ if (stockEl) {
+ if (selectedSku && it.hasMultiSize) {
+ stockEl.textContent = 'Stok ' + selectedSku.stock;
+ stockEl.className = 'absolute top-2 right-2 px-1.5 py-0.5 rounded bg-navy/90 text-white text-[10px] font-semibold shadow-xs';
+ } else {
+ stockEl.textContent = 'Stok ' + it.stock;
+ stockEl.className = 'absolute top-2 right-2 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-semibold';
+ }
+ }
+}
+
+function selectCardSize(event, encodedKey, encodedSize) {
+ event.stopPropagation();
+ const key = decodeURIComponent(encodedKey);
+ const size = decodeURIComponent(encodedSize);
+ const item = allItems.find(function(x) { return x.key === key; });
+ if (!item) return;
+
+ const skus = getItemSizeSkus(item);
+ const matched = skus.find(function(s) { return s.size === size; });
+ if (!matched) return;
+
+ cardSelectedSizeMap[key] = matched.size;
+ syncCardSizeUI(item, matched);
+
+ // Fallback kompatibilitas jika backend lama belum kirim sizeSkus
+ if (matched._fallback && !skuCache[key]) {
+ callBackend('getItemSkusBatch', [key])
+ .then(function(res) {
+ if (res && res[key] && res[key].length > 0) {
+ res[key].sort(function(a, b) { return compareSizes(a.size, b.size); });
+ res[key]._hasBins = true;
+ skuCache[key] = res[key];
+ const refreshed = res[key].find(function(s) { return s.size === cardSelectedSizeMap[key]; });
+ if (refreshed) syncCardSizeUI(item, refreshed);
+ }
+ })
+ .catch(function() {});
+ }
+}
+
+function ensureRealSkuIfFallback(item, sku) {
+ if (!sku || !sku._fallback) return Promise.resolve(sku);
+ return callBackend('getItemSkusBatch', [item.key]).then(function(res) {
+ if (res && res[item.key] && res[item.key].length > 0) {
+ res[item.key].sort(function(a, b) { return compareSizes(a.size, b.size); });
+ res[item.key]._hasBins = true;
+ skuCache[item.key] = res[item.key];
+ const matched = res[item.key].find(function(s) { return s.size === sku.size; });
+ if (matched) {
+ syncCardSizeUI(item, matched);
+ return matched;
+ }
+ }
+ return sku;
+ }).catch(function() { return sku; });
+}
+
+function renderProductCard(it) {
  const safeKey = encodeURIComponent(it.key);
  const cachedImg = photoCache[it.key];
  const adminActive = isAdminViewActive();
+ const cardSkus = getItemSizeSkus(it);
+ const selectedCardSku = getSelectedCardSku(it);
 
  let photoHtml = '';
  if (cachedImg) {
@@ -1996,6 +2371,10 @@ function downloadSinglePoster() {
  promoBadge = '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-accent text-white text-[10px] font-extrabold shadow">' + escapeHtml(it.promoLabel) + '</span>';
  } else if (it.promoType === 'SINGLE_DISC') {
  promoBadge = '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-extrabold shadow">' + escapeHtml(it.promoLabel) + '</span>';
+ } else if (it.crossPromoBadges && it.crossPromoBadges.length > 0) {
+ const cb0 = it.crossPromoBadges[0];
+ const cbText = cb0.role === 'REWARD' ? ('COMBO -' + cb0.pct + '%') : 'COMBO';
+ promoBadge = '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-purple-600 text-white text-[10px] font-extrabold shadow">' + escapeHtml(cbText) + '</span>';
  }
 
  let priceHtml = '';
@@ -2018,6 +2397,32 @@ function downloadSinglePoster() {
  priceHtml = '<div class="text-sm sm:text-base font-extrabold text-navy leading-tight">' + formatRp(it.normalPrice) + '</div>';
  }
 
+ const mcLv4Label = escapeHtml(it.sohLv4 || it.catLv4 || it.sohLv3 || it.catLv3);
+ let sizeSectionHtml = '';
+ if (it.hasMultiSize && cardSkus.length > 1) {
+ const lblCls = selectedCardSku ? 'font-bold text-navy' : 'font-semibold text-accent';
+ const lblTxt = selectedCardSku ? ('Size: ' + escapeHtml(selectedCardSku.size)) : 'Pilih size:';
+ const chipsHtml = cardSkus.map(function(s) {
+ const isSel = Boolean(selectedCardSku && selectedCardSku.size === s.size);
+ const btnCls = isSel
+ ? 'px-1.5 py-0.5 min-w-[26px] rounded-md border border-navy bg-navy text-white text-[10px] font-bold leading-tight shadow-xs transition'
+ : 'px-1.5 py-0.5 min-w-[26px] rounded-md border border-slate-300 bg-white text-slate-700 hover:border-navy hover:text-navy text-[10px] font-bold leading-tight transition';
+ return '<button type="button" data-size-btn="' + escapeHtml(s.size) + '" aria-pressed="' + (isSel ? 'true' : 'false') + '" '
+ + 'title="Stok ' + escapeHtml(s.size) + ': ' + s.stock + '" '
+ + 'onclick="selectCardSize(event, \'' + safeKey + '\', \'' + encodeURIComponent(s.size) + '\')" class="' + btnCls + '">'
+ + escapeHtml(s.size) + '</button>';
+ }).join('');
+ sizeSectionHtml = '<p class="text-[10px] text-slate-500 mt-0.5 truncate">' + mcLv4Label + ' • <span data-size-label="' + escapeHtml(it.key) + '" class="' + lblCls + '">' + lblTxt + '</span></p>'
+ + '<div data-size-wrap="' + escapeHtml(it.key) + '" onclick="event.stopPropagation()" class="flex flex-wrap gap-1 mt-1 p-0.5 rounded-lg transition-all">' + chipsHtml + '</div>';
+ } else {
+ sizeSectionHtml = '<p class="text-[10px] text-slate-500 mt-0.5 truncate">' + mcLv4Label + ' • Size: ' + escapeHtml(it.sizes) + '</p>';
+ }
+
+ const stockBadgeText = (selectedCardSku && it.hasMultiSize) ? ('Stok ' + selectedCardSku.stock) : ('Stok ' + it.stock);
+ const stockBadgeCls = (selectedCardSku && it.hasMultiSize)
+ ? 'absolute top-2 right-2 px-1.5 py-0.5 rounded bg-navy/90 text-white text-[10px] font-semibold shadow-xs'
+ : 'absolute top-2 right-2 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-semibold';
+
  const adminPhotoBadge = adminActive
  ? '<span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded ' + (it.hasPhoto ? 'bg-slate-900/70' : 'bg-emerald-700/90') + ' text-white text-[10px] font-semibold shadow">' + (it.hasPhoto ? '📷 Ganti' : '📷 Upload') + '</span>'
  : '';
@@ -2035,7 +2440,7 @@ function downloadSinglePoster() {
  + '<div class="relative aspect-square bg-slate-100 overflow-hidden" data-photo-key="' + escapeHtml(it.key) + '">'
  + photoHtml
  + promoBadge
- + '<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-semibold">Stok ' + it.stock + '</span>'
+ + '<span data-stock-badge="' + escapeHtml(it.key) + '" class="' + stockBadgeCls + '">' + stockBadgeText + '</span>'
  + adminPhotoBadge
  + '</div>'
  + '<div class="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">'
@@ -2045,63 +2450,98 @@ function downloadSinglePoster() {
  + '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-sans font-semibold shrink-0">' + escapeHtml(it.color) + '</span>'
  + '</div>'
  + '<h3 class="font-bold text-xs sm:text-sm text-slate-800 line-clamp-2 mt-0.5 leading-snug">' + escapeHtml(it.name) + '</h3>'
- + '<p class="text-[10px] text-slate-500 mt-0.5 truncate">' + escapeHtml(it.sohLv4 || it.catLv4 || it.sohLv3 || it.catLv3) + ' • Size: ' + escapeHtml(it.sizes) + '</p>'
+ + sizeSectionHtml
  + '</div>'
  + '<div class="pt-1.5 border-t border-slate-100 space-y-2">'
- + '<div>' + priceHtml + '</div>'
+ + '<div>' + priceHtml + renderCardCrossPromoNote(it) + '</div>'
  + actionButtons
  + '</div></div></article>';
- }
+}
 
- function quickAddToCart(event, encodedKey) {
+function quickAddToCart(event, encodedKey) {
  event.stopPropagation();
  const key = decodeURIComponent(encodedKey);
  const item = allItems.find(function(x) { return x.key === key; });
  if (!item) return;
 
- const skuCode = item.defaultSkuCode || item.generic;
- const skuName = item.defaultSkuName || (item.name + ', ' + item.color + ', ' + item.sizes);
- const size = item.sizes || 'All Size';
+ const chosenSku = getSelectedCardSku(item);
+ if (item.hasMultiSize && !chosenSku) {
+ flashElementAttention(findByDataAttr('data-size-wrap', item.key));
+ showToast('Pilih ukuran dulu ya!');
+ return;
+ }
 
- const existing = cart.find(function(c) { return c.key === item.key && c.skuCode === skuCode; });
+ const baseSku = chosenSku || {
+ skuCode: item.defaultSkuCode || item.generic,
+ skuName: item.defaultSkuName || (item.name + ', ' + item.color + ', ' + item.sizes),
+ size: item.sizes || 'All Size',
+ stock: item.stock
+ };
+
+ ensureRealSkuIfFallback(item, baseSku).then(function(sku) {
+ const existing = cart.find(function(c) { return c.key === item.key && c.skuCode === sku.skuCode; });
  if (existing) {
- existing.qty = Math.min(item.stock, existing.qty + 1);
- existing.maxStock = item.stock;
+ existing.qty = Math.min(sku.stock, existing.qty + 1);
+ existing.maxStock = sku.stock;
  } else {
  cart.push({
  key: item.key,
- skuCode: skuCode,
- skuName: skuName,
- size: size,
+ skuCode: sku.skuCode,
+ skuName: sku.skuName || (item.name + ', ' + item.color + ', ' + sku.size),
+ size: sku.size,
  qty: 1,
- maxStock: item.stock
+ maxStock: sku.stock
  });
  }
  saveCart();
- showToast(item.name + ' ditambahkan ke keranjang');
- }
+ const szLabel = (item.hasMultiSize && sku.size) ? (' (' + sku.size + ')') : '';
+ showToast(item.name + szLabel + ' ditambahkan ke keranjang');
+ });
+}
 
- function quickOrderDirect(event, encodedKey) {
+function quickOrderDirect(event, encodedKey) {
  event.stopPropagation();
  const key = decodeURIComponent(encodedKey);
  const item = allItems.find(function(x) { return x.key === key; });
  if (!item) return;
 
- const skuName = item.defaultSkuName || (item.name + ', ' + item.color + ', ' + item.sizes);
+ const chosenSku = getSelectedCardSku(item);
+ if (item.hasMultiSize && !chosenSku) {
+ flashElementAttention(findByDataAttr('data-size-wrap', item.key));
+ showToast('Pilih ukuran dulu sebelum order!');
+ return;
+ }
+
+ const baseSku = chosenSku || {
+ skuCode: item.defaultSkuCode || item.generic,
+ skuName: item.defaultSkuName || (item.name + ', ' + item.color + ', ' + item.sizes),
+ size: item.sizes || 'All Size',
+ stock: item.stock
+ };
+
+ ensureRealSkuIfFallback(item, baseSku).then(function(sku) {
+ const skuName = sku.skuName || item.defaultSkuName || (item.name + ', ' + item.color + ', ' + sku.size);
  const msg = 'Halo kak, saya mau produk ' + item.generic + ', ' + skuName + '. Apakah harganya sudah sesuai?';
  openWaUrl(msg);
- }
+ });
+}
 
- function orderDirectFromModal() {
+function orderDirectFromModal() {
  if (!currentModalItem) return;
- const skuName = (currentModalSku && currentModalSku.skuName)
- || currentModalItem.defaultSkuName
- || (currentModalItem.name + ', ' + currentModalItem.color + ', ' + currentModalItem.sizes);
+ if (currentModalItem.hasMultiSize && !currentModalSku) {
+ flashElementAttention(document.getElementById('modalSkuContainer'));
+ showToast('Pilih ukuran dulu sebelum order!');
+ return;
+ }
+ const sku = currentModalSku || {
+ skuName: currentModalItem.defaultSkuName || (currentModalItem.name + ', ' + currentModalItem.color + ', ' + currentModalItem.sizes)
+ };
+ const skuName = sku.skuName || currentModalItem.defaultSkuName || (currentModalItem.name + ', ' + currentModalItem.color + ', ' + currentModalItem.sizes);
  const msg = 'Halo kak, saya mau produk ' + currentModalItem.generic + ', ' + skuName + '. Apakah harganya sudah sesuai?';
  openWaUrl(msg);
- }
+}
 
- function fetchVisiblePhotos(items) {
+function fetchVisiblePhotos(items) {
  const keysToFetch = items
  .filter(function(it) { return it.hasPhoto && !photoCache[it.key] && !photoFetching.has(it.key); })
  .map(function(it) { return it.key; });
@@ -2272,15 +2712,216 @@ function downloadSinglePoster() {
  return /\d/.test(r.name) ? ('DISC ' + v1 + '%') : (r.name + ' ' + v1 + '%');
  }
 
- function isItemInBogoSheet(it) {
- if (!bogoKeySet || bogoKeySet.size === 0) return false;
- return bogoKeySet.has(it.key) || bogoKeySet.has(it.generic);
+ function sizeSortKey(rawSize) {
+ const s = String(rawSize || '').trim().toUpperCase();
+ if (!s || s === 'ALL SIZE' || s === 'NOS' || s === 'NO SIZE') return [9, 9999, s];
+ const apparelOrder = {
+ 'XXS': 1, '2XS': 1, 'XS': 2, 'S': 3, 'M': 4, 'L': 5,
+ 'XL': 6, 'XXL': 7, '2XL': 7, 'XXXL': 8, '3XL': 8, '4XL': 9, '5XL': 10,
+ 'S/M': 3.5, 'M/L': 4.5, 'L/XL': 5.5, 'XL/2XL': 6.5
+ };
+ if (apparelOrder[s] !== undefined) return [1, apparelOrder[s], s];
+ const numOnly = s.match(/^(\d+(?:[.,]\d+)?)$/);
+ if (numOnly) return [2, parseFloat(numOnly[1].replace(',', '.')), s];
+ const volMatch = s.match(/^(\d+(?:[.,]\d+)?)\s*(L|ML|CM)$/);
+ if (volMatch) return [3, parseFloat(volMatch[1].replace(',', '.')), s];
+ return [4, 0, s];
+}
+
+function compareSizes(a, b) {
+ const ka = sizeSortKey(a);
+ const kb = sizeSortKey(b);
+ if (ka[0] !== kb[0]) return ka[0] - kb[0];
+ if (ka[1] !== kb[1]) return ka[1] - kb[1];
+ return ka[2].localeCompare(kb[2]);
+}
+
+function formatSortedSizes(sizeStr) {
+ const raw = String(sizeStr || '').trim();
+ if (!raw) return 'All Size';
+ const arr = raw.split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+ if (arr.length <= 1) return arr[0] || 'All Size';
+ arr.sort(compareSizes);
+ return arr.join(', ');
+}
+
+function rebuildSheetKeySets() {
+ sheetKeySets = {};
+ if (!sheetKeysMap || typeof sheetKeysMap !== 'object') return;
+ Object.keys(sheetKeysMap).forEach(function(name) {
+ const arr = Array.isArray(sheetKeysMap[name]) ? sheetKeysMap[name] : [];
+ sheetKeySets[String(name).trim().toUpperCase()] = new Set(arr);
+ });
+}
+
+function buildItemTagSet(it) {
+ return new Set([it.generic, it.key, it.catLv3, it.catLv4, it.sohLv3, it.sohLv4, it.productClass].filter(Boolean));
+}
+
+function itemMatchesTargetList(it, targetList, tagSet) {
+ if (!targetList || targetList.length === 0) return false;
+ const tags = tagSet || buildItemTagSet(it);
+ for (let i = 0; i < targetList.length; i++) {
+ const rawT = String(targetList[i] || '').trim().toUpperCase();
+ if (!rawT) continue;
+ if (rawT === 'ALL') return true;
+ if (rawT.indexOf('SHEET:') === 0) {
+ const sName = rawT.slice(6).trim();
+ const sSet = sheetKeySets[sName];
+ if (sSet && (sSet.has(it.key) || sSet.has(it.generic))) return true;
+ } else if (tags.has(rawT)) {
+ return true;
+ }
+ }
+ return false;
+}
+
+function isBogoKind(kind) {
+ const k = String(kind || '').trim().toUpperCase();
+ return k === 'BUY 1 GET 1' || k === 'BOGO' || k === 'BUY 1 GET 1 FREE';
+}
+
+function isSecondDiscKind(kind) {
+ const k = String(kind || '').trim().toUpperCase();
+ return k === 'DISKON ITEM KE-2' || k === 'DISKON KE-2' || k === 'SECOND ITEM %';
+}
+
+function isCrossPromoKind(kind) {
+ const k = String(kind || '').trim().toUpperCase();
+ return k === 'CROSS PROMO' || k === 'BUY X GET Y';
+}
+
+function formatCrossTargetLabel(targets) {
+ return (targets || []).map(function(t) {
+ const s = String(t || '').trim().toUpperCase();
+ return s.indexOf('SHEET:') === 0 ? s.slice(6).trim() : s;
+ }).filter(Boolean).join('/');
+}
+
+function getEffectiveSortPrice(it) {
+ if (!it || (it.normalPrice || 0) <= 0) return 0;
+ if (it.promoType === 'SINGLE_DISC' || it.promoType === 'TIERED') {
+ return it.price1 > 0 ? it.price1 : it.normalPrice;
+ }
+ return it.normalPrice;
+}
+
+function getItemPromoSortRank(it) {
+ if (it.promoType === 'BOGO') return 5;
+ if (it.promoType === 'SECOND_DISC') return 4;
+ if (it.promoType === 'TIERED') return 3;
+ if (it.promoType === 'SINGLE_DISC') return 2;
+ if (it.crossPromoBadges && it.crossPromoBadges.length > 0) return 1.5;
+ return 1;
+}
+
+function getRuleSpecificity(r) {
+ const targets = r.targets || [];
+ if (targets.some(function(t) { return t.indexOf('SHEET:') === 0 || /\d/.test(t); })) return 3;
+ if (targets.length > 0 && !targets.includes('ALL')) return 2;
+ return 1;
+}
+
+function getRuleKindPriority(r) {
+ if (isBogoKind(r.kind)) return 4;
+ if (isSecondDiscKind(r.kind)) return 3;
+ if (r.kind === 'TIERED %') return 2;
+ return 1;
+}
+
+function getDefaultPromoSourceLabel(it) {
+ if (it.promoGroupId === 'DISC_3050') return 'DISC 30% / 50%';
+ if (it.promoGroupId === 'DCNP') return 'DCNP / Diskon';
+ if (it.promoGroupId === 'BOGO_SHEET') return 'BUY 1 GET 1';
+ return it.promoLabel || 'Promo';
+}
+
+function renderCardCrossPromoNote(it) {
+ if (!it.crossPromoBadges || it.crossPromoBadges.length === 0) return '';
+ const cb = it.crossPromoBadges[0];
+ const txt = cb.role === 'REWARD'
+ ? ('🎁 -' + cb.pct + '% beli ' + cb.triggerLabel)
+ : ('🎁 Beli + ' + cb.rewardLabel + ' -' + cb.pct + '%');
+ return '<div class="text-[10px] font-bold text-purple-700 bg-purple-50 border border-purple-100 inline-block px-1.5 py-0.5 rounded mt-1 max-w-full truncate">' + escapeHtml(txt) + '</div>';
+}
+
+function getDynamicPromoFilterOptions() {
+ let promoCount = 0;
+ let normalCount = 0;
+ const groupBuckets = {};
+ const crossBuckets = {};
+
+ for (let i = 0; i < allItems.length; i++) {
+ const it = allItems[i];
+ const hasCross = Boolean(it.crossPromoBadges && it.crossPromoBadges.length > 0);
+ if (it.promoType !== 'NORMAL' || hasCross) {
+ promoCount++;
+ } else {
+ normalCount++;
+ }
+ if (it.promoType !== 'NORMAL' && it.promoGroupId) {
+ const gid = it.promoGroupId;
+ if (!groupBuckets[gid]) {
+ groupBuckets[gid] = {
+ val: gid,
+ label: it.promoSourceLabel || getDefaultPromoSourceLabel(it),
+ count: 0,
+ rank: getItemPromoSortRank(it)
+ };
+ }
+ groupBuckets[gid].count++;
+ }
+ if (hasCross) {
+ const seenCross = new Set();
+ for (let j = 0; j < it.crossPromoBadges.length; j++) {
+ const cb = it.crossPromoBadges[j];
+ if (seenCross.has(cb.ruleId)) continue;
+ seenCross.add(cb.ruleId);
+ const ck = 'CROSS:' + cb.ruleId;
+ if (!crossBuckets[ck]) {
+ crossBuckets[ck] = { val: ck, label: cb.name, count: 0, rank: 1.5 };
+ }
+ crossBuckets[ck].count++;
+ }
+ }
  }
 
- function applyActiveRulesToItem(it, activeItemRules, sheetBogoAutoActive) {
+ const options = [{ val: 'ALL', label: 'Semua' }];
+ if (promoCount > 0) {
+ options.push({ val: 'PROMO', label: 'Semua Promo', count: promoCount });
+ }
+
+ const dynGroups = Object.values(groupBuckets)
+ .concat(Object.values(crossBuckets))
+ .filter(function(o) { return o.count > 0; })
+ .sort(function(a, b) {
+ if (b.rank !== a.rank) return b.rank - a.rank;
+ return b.count - a.count;
+ });
+
+ dynGroups.forEach(function(o) { options.push(o); });
+
+ if (normalCount > 0 && promoCount > 0) {
+ options.push({ val: 'NORMAL', label: 'Harga Normal', count: normalCount });
+ }
+
+ dynamicPromoOptionsCache = options;
+ return options;
+}
+
+function isItemInBogoSheet(it) {
+ if (!bogoKeySet || bogoKeySet.size === 0) return false;
+ return bogoKeySet.has(it.key) || bogoKeySet.has(it.generic);
+}
+
+function applyActiveRulesToItem(it, sortedActiveItemRules, sheetBogoAutoActive) {
  let promoType = it.basePromoType || 'NORMAL';
  let promoGroupId = it.basePromoGroupId || '';
  let promoLabel = it.basePromoLabel || '';
+ let promoSourceLabel = '';
+ if (promoGroupId === 'DISC_3050') promoSourceLabel = 'DISC 30% / 50%';
+ else if (promoGroupId === 'DCNP') promoSourceLabel = 'DCNP / Diskon';
+
  let minQty = it.baseMinQty || 1;
  let disc1Pct = it.baseDisc1Pct || 0;
  let disc2Pct = it.baseDisc2Pct || 0;
@@ -2288,11 +2929,12 @@ function downloadSinglePoster() {
  let price2 = it.basePrice2 !== undefined ? it.basePrice2 : it.normalPrice;
  const normalPrice = it.normalPrice || 0;
 
- // 1. Cek daftar tab BUY 1 GET 1 otomatis (jika aktif)
+ // 1. Cek daftar tab BUY 1 GET 1 otomatis (jika tidak diatur baris BOGO eksplisit di PROMO AKTIF)
  if (normalPrice > 0 && sheetBogoAutoActive && isItemInBogoSheet(it)) {
  promoType = 'BOGO';
  promoGroupId = 'BOGO_SHEET';
  promoLabel = 'BUY 1 GET 1';
+ promoSourceLabel = 'BUY 1 GET 1';
  minQty = 2;
  disc1Pct = 0;
  disc2Pct = 100;
@@ -2300,27 +2942,32 @@ function downloadSinglePoster() {
  price2 = 0;
  }
 
- // 2. Terapkan aturan aktif dari sheet PROMO AKTIF
- if (normalPrice > 0 && activeItemRules.length > 0) {
- const tagSet = new Set([it.generic, it.key, it.catLv3, it.catLv4, it.sohLv3, it.sohLv4, it.productClass].filter(Boolean));
+ // 2. Terapkan aturan aktif yang SUDAH diurutkan: Spesifik (SHEET:/SKU > Kategori > ALL) & Jenis (BOGO > ITEM KE-2 > TIERED > DISKON %)
+ if (normalPrice > 0 && sortedActiveItemRules.length > 0) {
+ const tagSet = buildItemTagSet(it);
  const itemCap = getItemDiscountCap(it);
 
- for (let i = 0; i < activeItemRules.length; i++) {
- const r = activeItemRules[i];
- const isBogoRule = r.kind === 'BUY 1 GET 1' || r.kind === 'BOGO' || r.kind === 'BUY 1 GET 1 FREE';
- const isSecondDiscRule = r.kind === 'DISKON ITEM KE-2' || r.kind === 'DISKON KE-2' || r.kind === 'SECOND ITEM %';
+ for (let i = 0; i < sortedActiveItemRules.length; i++) {
+ const r = sortedActiveItemRules[i];
+ const ruleIsBogo = isBogoKind(r.kind);
+ const ruleIsSecondDisc = isSecondDiscKind(r.kind);
 
- const matchTarget = isBogoRule && r.targets.includes('ALL') && bogoKeySet.size > 0
+ const matchTarget = (ruleIsBogo && r.targets.length === 1 && r.targets[0] === 'ALL' && bogoKeySet.size > 0)
  ? isItemInBogoSheet(it)
- : (r.targets.includes('ALL') || r.targets.some(function(t) { return tagSet.has(t); }));
+ : itemMatchesTargetList(it, r.targets, tagSet);
 
  if (!matchTarget) continue;
  if (r.normalOnly && promoType !== 'NORMAL') continue;
 
- if (isBogoRule) {
+ // Jangan biarkan diskon persen biasa menimpa item yang sudah jadi BOGO atau ITEM KE-2
+ if (!ruleIsBogo && promoType === 'BOGO') continue;
+ if (!ruleIsBogo && !ruleIsSecondDisc && promoType === 'SECOND_DISC') continue;
+
+ if (ruleIsBogo) {
  promoType = 'BOGO';
  promoGroupId = r.id;
  promoLabel = r.name || 'BUY 1 GET 1';
+ promoSourceLabel = r.name || 'BUY 1 GET 1';
  minQty = 2;
  disc1Pct = 0;
  disc2Pct = 100;
@@ -2337,10 +2984,11 @@ function downloadSinglePoster() {
  }
  if (effVal1 <= 0 && effVal2 <= 0) continue;
 
- if (isSecondDiscRule) {
+ if (ruleIsSecondDisc) {
  promoType = 'SECOND_DISC';
  promoGroupId = r.id;
  promoLabel = r.name || ('ITEM KE-2 -' + effVal1 + '%');
+ promoSourceLabel = r.name || ('ITEM KE-2 -' + effVal1 + '%');
  minQty = 2;
  disc1Pct = 0;
  disc2Pct = effVal1;
@@ -2357,6 +3005,7 @@ function downloadSinglePoster() {
  promoType = 'TIERED';
  promoGroupId = r.id;
  promoLabel = r.name;
+ promoSourceLabel = r.name;
  minQty = Math.max(2, r.minReq || 2);
  disc1Pct = effVal1;
  disc2Pct = effVal2;
@@ -2367,6 +3016,7 @@ function downloadSinglePoster() {
  promoType = 'SINGLE_DISC';
  promoGroupId = r.id;
  promoLabel = buildItemCardPromoLabel(r, finalPct, finalPct);
+ promoSourceLabel = r.name || ('DISC ' + finalPct + '%');
  minQty = 1;
  disc1Pct = finalPct;
  disc2Pct = finalPct;
@@ -2379,15 +3029,17 @@ function downloadSinglePoster() {
  it.promoType = promoType;
  it.promoGroupId = promoGroupId;
  it.promoLabel = promoLabel;
+ it.promoSourceLabel = promoSourceLabel;
  it.minQty = minQty;
  it.disc1Pct = disc1Pct;
  it.disc2Pct = disc2Pct;
  it.price1 = price1;
  it.price2 = price2;
- }
+}
 
- function recomputeEffectivePromos(opts) {
+function recomputeEffectivePromos(opts) {
  opts = opts || {};
+ rebuildSheetKeySets();
  const nowMs = getServerNowMs();
  const activeRules = [];
  const upcoming = [];
@@ -2416,21 +3068,30 @@ function downloadSinglePoster() {
  .sort(function(a, b) { return b.minReq - a.minReq; });
 
  activeCrossPromoRules = activeRules.filter(function(r) {
- return r.kind === 'CROSS PROMO' || r.kind === 'BUY X GET Y';
+ return isCrossPromoKind(r.kind);
  });
 
- const activeItemRules = activeRules.filter(function(r) {
+ // Urutkan aturan item: Spesifik (SHEET:/SKU > Kategori > ALL), lalu Jenis (BOGO > ITEM KE-2 > TIERED > DISKON %), lalu urutan baris
+ const activeItemRules = activeRules
+ .filter(function(r) {
  return r.kind !== 'CASHBACK'
  && r.kind !== 'CASHBACK MEMBER'
  && r.kind !== 'MEMBER CASHBACK'
- && r.kind !== 'CROSS PROMO'
- && r.kind !== 'BUY X GET Y';
+ && !isCrossPromoKind(r.kind);
+ })
+ .map(function(r, idx) { return Object.assign({}, r, { _origIdx: idx }); })
+ .sort(function(a, b) {
+ const spDiff = getRuleSpecificity(b) - getRuleSpecificity(a);
+ if (spDiff !== 0) return spDiff;
+ const kpDiff = getRuleKindPriority(b) - getRuleKindPriority(a);
+ if (kpDiff !== 0) return kpDiff;
+ return a._origIdx - b._origIdx;
  });
 
- const hasExplicitBogoRule = allPromoRules.some(function(r) {
- return r.kind === 'BUY 1 GET 1' || r.kind === 'BOGO' || r.kind === 'BUY 1 GET 1 FREE';
+ const hasExplicitBogoRuleForMainSheet = allPromoRules.some(function(r) {
+ return isBogoKind(r.kind) && (r.targets.includes('ALL') || r.targets.includes('SHEET:BUY 1 GET 1'));
  });
- const sheetBogoAutoActive = bogoKeySet.size > 0 && !hasExplicitBogoRule;
+ const sheetBogoAutoActive = bogoKeySet.size > 0 && !hasExplicitBogoRuleForMainSheet;
 
  activeTimedDiscRules = activeItemRules.concat(activeCrossPromoRules).filter(function(r) { return Boolean(r._endsAtMs); });
  upcomingPromoRules = upcoming.sort(function(a, b) { return a._startsAtMs - b._startsAtMs; });
@@ -2439,12 +3100,55 @@ function downloadSinglePoster() {
  applyActiveRulesToItem(allItems[i], activeItemRules, sheetBogoAutoActive);
  }
 
+ // Hitung badge CROSS PROMO (Buy X Get Y) setelah promo utama final
+ for (let i = 0; i < allItems.length; i++) {
+ const it = allItems[i];
+ const badges = [];
+ if (activeCrossPromoRules.length > 0 && (it.normalPrice || 0) > 0) {
+ const tagSet = buildItemTagSet(it);
+ const itemCap = getItemDiscountCap(it);
+ for (let ri = 0; ri < activeCrossPromoRules.length; ri++) {
+ const r = activeCrossPromoRules[ri];
+ const trigTargets = (r.triggerTargets && r.triggerTargets.length > 0) ? r.triggerTargets : [];
+ const rewTargets = (r.rewardTargets && r.rewardTargets.length > 0) ? r.rewardTargets : r.targets;
+ if (trigTargets.length === 0 || rewTargets.length === 0) continue;
+
+ const isTrig = itemMatchesTargetList(it, trigTargets, tagSet);
+ const isRew = itemMatchesTargetList(it, rewTargets, tagSet) && (!r.normalOnly || it.promoType === 'NORMAL');
+ const effPct = (itemCap !== null && itemCap !== undefined) ? Math.min(r.val1 || 0, itemCap) : (r.val1 || 0);
+ if ((isTrig || isRew) && effPct > 0) {
+ badges.push({
+ ruleId: r.id,
+ name: r.name,
+ role: isRew ? 'REWARD' : 'TRIGGER',
+ pct: effPct,
+ triggerLabel: formatCrossTargetLabel(trigTargets),
+ rewardLabel: formatCrossTargetLabel(rewTargets)
+ });
+ }
+ }
+ }
+ it.crossPromoBadges = badges;
+ }
+
+ // Perbarui opsi Filter Promo dinamis; reset otomatis jika filter terpilih sudah kosong/nonaktif
+ const validOpts = getDynamicPromoFilterOptions();
+ let filterAutoReset = false;
+ if (activePromoFilter !== 'ALL' && !validOpts.some(function(o) { return o.val === activePromoFilter; })) {
+ activePromoFilter = 'ALL';
+ filterAutoReset = true;
+ }
+ updateFilterPillLabels();
+
  renderCashbackBanner();
  applyFiltersAndRender(Boolean(opts.resetPage));
+ updateAdminStatsBar();
+ updateFloatingCartBar();
 
  const modal = document.getElementById('productModal');
  if (currentModalItem && modal && !modal.classList.contains('hidden')) {
  renderModalBadgesAndPrice(currentModalItem);
+ renderModalAdminExtras(currentModalItem, currentModalSku);
  }
 
  const drawer = document.getElementById('cartDrawer');
@@ -2462,15 +3166,17 @@ function downloadSinglePoster() {
  }
 
  if (!opts.skipToast) {
- if (opts.notifyReason) {
+ if (filterAutoReset) {
+ showToast('Filter promo yang dipilih sudah nonaktif, menampilkan semua produk.');
+ } else if (opts.notifyReason) {
  showToast(opts.notifyReason);
  } else if (opts.notifyTransition && prevSig && prevSig !== currentActiveWindowSignature) {
  showToast('Status & harga promo telah diperbarui sesuai jadwal WIB!');
  }
  }
- }
+}
 
- function startPromoAutomation() {
+function startPromoAutomation() {
  if (!promoTickerTimer) {
  promoTickerTimer = setInterval(tickPromoCountdown, 1000);
  }
@@ -2526,11 +3232,13 @@ function downloadSinglePoster() {
  if (Array.isArray(res.promoRules)) {
  const incomingCaps = (res.discountCaps && typeof res.discountCaps === 'object') ? res.discountCaps : {};
  const incomingBogo = Array.isArray(res.bogoKeys) ? res.bogoKeys : [];
- const incomingSig = res.promoSignature || JSON.stringify({ r: res.promoRules, c: incomingCaps, b: incomingBogo });
+ const incomingSheets = (res.sheetKeysMap && typeof res.sheetKeysMap === 'object') ? res.sheetKeysMap : {};
+ const incomingSig = res.promoSignature || JSON.stringify({ r: res.promoRules, c: incomingCaps, b: incomingBogo, s: incomingSheets });
  if (incomingSig !== currentPromoSignature) {
  allPromoRules = res.promoRules;
  discountCapMap = incomingCaps;
  bogoKeySet = new Set(incomingBogo);
+ sheetKeysMap = incomingSheets;
  currentPromoSignature = incomingSig;
  recomputeEffectivePromos({ resetPage: false, notifyReason: 'Promo katalog diperbarui otomatis!' });
  }
@@ -2541,7 +3249,7 @@ function downloadSinglePoster() {
  const msg = err && err.message ? err.message : String(err);
  if (!hasLoggedSyncMismatch && msg.indexOf('Unknown action') !== -1) {
  hasLoggedSyncMismatch = true;
- console.warn('[Katalog ' + FRONTEND_VERSION + '] Backend Apps Script belum mendukung getPromoSyncState. Pastikan Code_gs_V14 sudah di-deploy pada URL /exec yang sama.');
+ console.warn('[Katalog ' + FRONTEND_VERSION + '] Backend Apps Script belum mendukung getPromoSyncState. Pastikan Code_gs_V19 sudah di-deploy pada URL /exec yang sama.');
  }
  });
  }
@@ -2658,11 +3366,13 @@ function downloadSinglePoster() {
  renderModalPhoto(item);
 
  renderModalBadgesAndPrice(item);
+ renderModalAdminExtras(item, null);
 
  loadModalSkus(item);
 
  document.getElementById('productModal').classList.remove('hidden');
  document.body.classList.add('overflow-hidden');
+ updateFloatingCartBar();
  }
 
  function renderModalBadgesAndPrice(item) {
@@ -2672,6 +3382,11 @@ function downloadSinglePoster() {
  ? 'bg-indigo-600'
  : (item.promoType === 'SECOND_DISC' ? 'bg-teal-600' : (item.promoType === 'TIERED' ? 'bg-accent' : 'bg-red-600'));
  badges = '<span class="px-2 py-0.5 rounded text-[11px] font-bold text-white ' + bg + '">' + escapeHtml(item.promoLabel) + '</span>';
+ }
+ if (item.crossPromoBadges && item.crossPromoBadges.length > 0) {
+ badges += item.crossPromoBadges.map(function(cb) {
+ return '<span class="px-2 py-0.5 rounded text-[11px] font-bold text-white bg-purple-600">' + escapeHtml(cb.name) + '</span>';
+ }).join('');
  }
  document.getElementById('modalBadges').innerHTML = badges;
 
@@ -2693,6 +3408,14 @@ function downloadSinglePoster() {
  + '<div class="text-lg font-extrabold text-red-600">' + formatRp(item.price1) + '</div>';
  } else {
  pHtml = '<div class="text-lg font-extrabold text-navy">' + formatRp(item.normalPrice) + '</div>';
+ }
+ if (item.crossPromoBadges && item.crossPromoBadges.length > 0) {
+ pHtml += item.crossPromoBadges.map(function(cb) {
+ const msg = cb.role === 'REWARD'
+ ? ('Promo ' + cb.name + ': Diskon ' + cb.pct + '% jika beli bersama produk ' + cb.triggerLabel + '!')
+ : ('Promo ' + cb.name + ': Tambah produk ' + cb.rewardLabel + ' di keranjang untuk diskon ' + cb.pct + '%!');
+ return '<div class="text-xs font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-1 rounded mt-1">🎁 ' + escapeHtml(msg) + '</div>';
+ }).join('');
  }
  document.getElementById('modalPriceBlock').innerHTML = pHtml;
  }
@@ -2720,82 +3443,117 @@ function downloadSinglePoster() {
 
  function loadModalSkus(item) {
  const wrap = document.getElementById('modalSkuContainer');
- if (skuCache[item.key]) {
- renderSkuButtons(skuCache[item.key]);
- return;
- }
+ const instantSkus = getItemSizeSkus(item);
+ const hasRealInstant = (skuCache[item.key] && skuCache[item.key].length > 0) || (Array.isArray(item.sizeSkus) && item.sizeSkus.length > 0) || !item.hasMultiSize;
 
- if (!item.hasMultiSize) {
- const fallback = [{
- skuCode: item.defaultSkuCode,
- skuName: item.defaultSkuName,
- size: item.sizes || 'All Size',
- stock: item.stock
- }];
- skuCache[item.key] = fallback;
- renderSkuButtons(fallback);
- return;
- }
-
+ if (hasRealInstant && instantSkus.length > 0) {
+ renderSkuButtons(instantSkus);
+ // Untuk Mode Admin, ambil lokasi Bin di background jika belum termuat
+ const needsBins = isAdminViewActive() && !(skuCache[item.key] && skuCache[item.key]._hasBins);
+ if (!needsBins) return;
+ } else {
  wrap.innerHTML = '<span class="text-xs text-slate-400">Memuat daftar ukuran...</span>';
+ }
+
  callBackend('getItemSkusBatch', [item.key])
  .then(function(res) {
  const list = (res && res[item.key] && res[item.key].length > 0)
  ? res[item.key]
  : [{ skuCode: item.defaultSkuCode, skuName: item.defaultSkuName, size: item.sizes || 'All Size', stock: item.stock }];
+ list.sort(function(a, b) { return compareSizes(a.size, b.size); });
+ list._hasBins = true;
  skuCache[item.key] = list;
  if (currentModalItem && currentModalItem.key === item.key) {
  renderSkuButtons(list);
  }
  })
  .catch(function() {
+ if (!hasRealInstant) {
  const fallback = [{ skuCode: item.defaultSkuCode, skuName: item.defaultSkuName, size: item.sizes || 'All Size', stock: item.stock }];
  renderSkuButtons(fallback);
+ }
  });
+}
+
+function renderSkuButtons(skus) {
+ skus.sort(function(a, b) { return compareSizes(a.size, b.size); });
+ const wrap = document.getElementById('modalSkuContainer');
+ wrap.classList.remove('size-attn', 'ring-2', 'ring-accent', 'bg-orange-50', 'rounded-lg', 'p-1');
+
+ let selectedIdx = -1;
+ if (skus.length === 1) {
+ selectedIdx = 0;
+ } else if (currentModalItem) {
+ const wantSize = (currentModalSku && currentModalSku.size) || cardSelectedSizeMap[currentModalItem.key] || '';
+ if (wantSize) {
+ selectedIdx = skus.findIndex(function(s) { return s.size === wantSize; });
+ }
  }
 
- function renderSkuButtons(skus) {
- const wrap = document.getElementById('modalSkuContainer');
- currentModalSku = skus[0];
+ currentModalSku = selectedIdx >= 0 ? skus[selectedIdx] : null;
  wrap.innerHTML = skus.map(function(s, idx) {
- const cls = idx === 0
+ const active = idx === selectedIdx;
+ const cls = active
  ? 'border-navy bg-navy text-white'
  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50';
- return '<button type="button" onclick="selectModalSku(' + idx + ')" data-sku-idx="' + idx + '" class="sku-btn px-3 py-1.5 rounded-lg border text-xs font-semibold transition ' + cls + '">' + escapeHtml(s.size) + ' <span class="opacity-75">(' + s.stock + ')</span></button>';
+ return '<button type="button" onclick="selectModalSku(' + idx + ')" data-sku-idx="' + idx + '" aria-pressed="' + (active ? 'true' : 'false') + '" class="sku-btn px-3 py-1.5 rounded-lg border text-xs font-semibold transition ' + cls + '">' + escapeHtml(s.size) + ' <span class="opacity-75">(' + s.stock + ')</span></button>';
  }).join('');
- document.getElementById('modalStockInfo').textContent = 'Stok ukuran dipilih: ' + currentModalSku.stock;
- }
 
- function selectModalSku(idx) {
- const skus = skuCache[currentModalItem.key] || [];
- if (!skus[idx]) return;
- currentModalSku = skus[idx];
- document.querySelectorAll('.sku-btn').forEach(function(btn) {
- const active = parseInt(btn.dataset.skuIdx, 10) === idx;
- btn.className = active
- ? 'sku-btn px-3 py-1.5 rounded-lg border text-xs font-semibold transition border-navy bg-navy text-white'
- : 'sku-btn px-3 py-1.5 rounded-lg border text-xs font-semibold transition border-slate-300 bg-white text-slate-700 hover:bg-slate-50';
- });
- document.getElementById('modalStockInfo').textContent = 'Stok ukuran dipilih: ' + currentModalSku.stock;
+ if (currentModalSku) {
+ document.getElementById('modalStockInfo').textContent = 'Stok ukuran ' + currentModalSku.size + ': ' + currentModalSku.stock;
  const qtyEl = document.getElementById('modalQty');
  if (parseInt(qtyEl.value, 10) > currentModalSku.stock) {
  qtyEl.value = Math.max(1, currentModalSku.stock);
  }
+ } else {
+ document.getElementById('modalStockInfo').textContent = 'Total Stok: ' + (currentModalItem ? currentModalItem.stock : 0) + ' • Pilih ukuran';
+ }
+ renderModalAdminExtras(currentModalItem, currentModalSku);
+}
+
+function selectModalSku(idx) {
+ if (!currentModalItem) return;
+ const skus = getItemSizeSkus(currentModalItem);
+ if (!skus[idx]) return;
+ currentModalSku = skus[idx];
+
+ if (currentModalItem.hasMultiSize) {
+ cardSelectedSizeMap[currentModalItem.key] = currentModalSku.size;
+ syncCardSizeUI(currentModalItem, currentModalSku);
  }
 
- function adjustModalQty(delta) {
+ const wrap = document.getElementById('modalSkuContainer');
+ wrap.classList.remove('size-attn', 'ring-2', 'ring-accent', 'bg-orange-50', 'rounded-lg', 'p-1');
+
+ document.querySelectorAll('.sku-btn').forEach(function(btn) {
+ const active = parseInt(btn.dataset.skuIdx, 10) === idx;
+ btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+ btn.className = active
+ ? 'sku-btn px-3 py-1.5 rounded-lg border text-xs font-semibold transition border-navy bg-navy text-white'
+ : 'sku-btn px-3 py-1.5 rounded-lg border text-xs font-semibold transition border-slate-300 bg-white text-slate-700 hover:bg-slate-50';
+ });
+ document.getElementById('modalStockInfo').textContent = 'Stok ukuran ' + currentModalSku.size + ': ' + currentModalSku.stock;
+ renderModalAdminExtras(currentModalItem, currentModalSku);
+ const qtyEl = document.getElementById('modalQty');
+ if (parseInt(qtyEl.value, 10) > currentModalSku.stock) {
+ qtyEl.value = Math.max(1, currentModalSku.stock);
+ }
+}
+
+function adjustModalQty(delta) {
  const el = document.getElementById('modalQty');
  const maxStock = currentModalSku ? currentModalSku.stock : (currentModalItem ? currentModalItem.stock : 99);
  let val = (parseInt(el.value, 10) || 1) + delta;
  if (val < 1) val = 1;
  if (val > maxStock) val = maxStock;
  el.value = val;
- }
+}
 
- function closeProductModal() {
+function closeProductModal() {
  document.getElementById('productModal').classList.add('hidden');
  document.body.classList.remove('overflow-hidden');
  currentModalItem = null;
+ updateFloatingCartBar();
  }
 
  // ================= ADMIN LOGIN & UPLOAD FOTO =================
@@ -2957,6 +3715,7 @@ function downloadSinglePoster() {
  document.getElementById('photoFileInput').value = '';
  pendingUploadBase64 = '';
  renderGrid();
+ updateAdminStatsBar();
  showToast('Foto berhasil disimpan ke sheet MASTER FOTO!');
  }
  })
@@ -2986,6 +3745,7 @@ function downloadSinglePoster() {
  localStorage.setItem('eiger_diponegoro_member', isEigerMember ? 'true' : 'false');
  } catch (e) {}
  updateCartBadge();
+ updateFloatingCartBar();
  }
 
  function toggleEigerMember() {
@@ -3003,6 +3763,11 @@ function downloadSinglePoster() {
 
  function addSelectedToCart() {
  if (!currentModalItem) return;
+ if (currentModalItem.hasMultiSize && !currentModalSku) {
+ flashElementAttention(document.getElementById('modalSkuContainer'));
+ showToast('Pilih ukuran dulu ya!');
+ return;
+ }
  const sku = currentModalSku || {
  skuCode: currentModalItem.defaultSkuCode,
  skuName: currentModalItem.defaultSkuName,
@@ -3028,7 +3793,7 @@ function downloadSinglePoster() {
 
  saveCart();
  closeProductModal();
- showToast('Ditambahkan ke keranjang (' + qty + ' pcs)');
+ showToast(currentModalItem.name + (currentModalItem.hasMultiSize ? (' (' + sku.size + ')') : '') + ' ditambahkan (' + qty + ' pcs)');
  }
 
  function toggleCart(open) {
@@ -3036,6 +3801,7 @@ function downloadSinglePoster() {
  drawer.classList.toggle('hidden', !open);
  document.body.classList.toggle('overflow-hidden', open);
  if (open) renderCart();
+ updateFloatingCartBar();
  }
 
  function evaluateCashbackTier(rulesList, lines) {
@@ -3047,8 +3813,7 @@ function downloadSinglePoster() {
  let eligibleTotal = 0;
  lines.forEach(function(l) {
  const it = l.item;
- const tags = [it.catLv3, it.catLv4, it.sohLv3, it.sohLv4, it.productClass, it.generic, it.key];
- const matchTarget = r.targets.includes('ALL') || r.targets.some(function(t) { return tags.includes(t); });
+ const matchTarget = itemMatchesTargetList(it, r.targets, null);
  if (!matchTarget) return;
  if (r.normalOnly && it.promoType !== 'NORMAL') return;
  eligibleTotal += l.lineTotal;
@@ -3124,8 +3889,14 @@ function downloadSinglePoster() {
  });
  });
 
- // === V16: Kalkulasi BOGO (Buy 1 Get 1 Free - bayar harga termahal) ===
+ // === V18: Kalkulasi BOGO, DISKON ITEM KE-2 & CROSS PROMO (mendukung SHEET:... & anti double-discount) ===
  let extraPromoSavings = 0;
+ const addLineNote = function(idx, note) {
+ if (!lines[idx].promoNotes) lines[idx].promoNotes = [];
+ if (lines[idx].promoNotes.indexOf(note) === -1) lines[idx].promoNotes.push(note);
+ lines[idx].promoNote = lines[idx].promoNotes.join(' • ');
+ };
+
  const bogoUnits = [];
  const secondDiscGroups = {};
 
@@ -3152,14 +3923,13 @@ function downloadSinglePoster() {
  const freeUnit = bogoUnits[p * 2 + 1];
  extraPromoSavings += freeUnit.price;
  lines[freeUnit.lineIdx].lineTotal = Math.max(0, lines[freeUnit.lineIdx].lineTotal - freeUnit.price);
- lines[freeUnit.lineIdx].promoNote = 'Termasuk GRATIS (BOGO)';
+ addLineNote(freeUnit.lineIdx, 'Termasuk GRATIS (BOGO)');
  }
  if (bogoUnits.length % 2 === 1) {
  hints.push('Promo Buy 1 Get 1: Tambah 1 produk Buy 1 Get 1 lagi untuk dapat GRATIS 1 item!');
  }
  }
 
- // === V16: Kalkulasi DISKON ITEM KE-2 (item termurah di tiap pasangan) ===
  Object.keys(secondDiscGroups).forEach(function(gid) {
  const grp = secondDiscGroups[gid];
  grp.units.sort(function(a, b) { return b.price - a.price; });
@@ -3169,15 +3939,15 @@ function downloadSinglePoster() {
  const discAmt = Math.round(cheapUnit.price * (grp.pct / 100));
  extraPromoSavings += discAmt;
  lines[cheapUnit.lineIdx].lineTotal = Math.max(0, lines[cheapUnit.lineIdx].lineTotal - discAmt);
- lines[cheapUnit.lineIdx].promoNote = 'Item ke-2 -' + grp.pct + '%';
+ addLineNote(cheapUnit.lineIdx, 'Item ke-2 -' + grp.pct + '%');
  }
  if (grp.units.length % 2 === 1) {
  hints.push('Promo ' + grp.label + ': Tambah 1 pcs lagi untuk diskon ' + grp.pct + '% di item ke-2!');
  }
  });
 
- // === V16: Kalkulasi CROSS PROMO (Buy X Get Y, misal SHOES > SOCKS) ===
  if (activeCrossPromoRules && activeCrossPromoRules.length > 0) {
+ const usedRewardUnitKeys = new Set();
  activeCrossPromoRules.forEach(function(r) {
  const trigTargets = r.triggerTargets && r.triggerTargets.length > 0 ? r.triggerTargets : [];
  const rewTargets = r.rewardTargets && r.rewardTargets.length > 0 ? r.rewardTargets : r.targets;
@@ -3188,17 +3958,20 @@ function downloadSinglePoster() {
 
  lines.forEach(function(l, lineIdx) {
  const it = l.item;
- const tags = [it.catLv3, it.catLv4, it.sohLv3, it.sohLv4, it.productClass, it.generic, it.key];
- if (trigTargets.includes('ALL') || trigTargets.some(function(t) { return tags.includes(t); })) {
+ const tagSet = buildItemTagSet(it);
+ if (itemMatchesTargetList(it, trigTargets, tagSet)) {
  triggerQty += l.qty;
  }
- const isReward = rewTargets.includes('ALL') || rewTargets.some(function(t) { return tags.includes(t); });
- if (isReward && (!r.normalOnly || it.promoType === 'NORMAL')) {
+ const isReward = itemMatchesTargetList(it, rewTargets, tagSet);
+ if (isReward && (!r.normalOnly || it.promoType === 'NORMAL') && it.promoType !== 'BOGO') {
  const itemCap = getItemDiscountCap(it);
  const effPct = (itemCap !== null && itemCap !== undefined) ? Math.min(r.val1 || 0, itemCap) : (r.val1 || 0);
  if (effPct > 0) {
  for (let q = 0; q < l.qty; q++) {
- rewardUnits.push({ lineIdx: lineIdx, price: l.unitPrice, pct: effPct });
+ const uk = lineIdx + ':' + q;
+ if (!usedRewardUnitKeys.has(uk)) {
+ rewardUnits.push({ uk: uk, lineIdx: lineIdx, price: l.unitPrice, pct: effPct });
+ }
  }
  }
  }
@@ -3209,13 +3982,14 @@ function downloadSinglePoster() {
  const eligibleCount = Math.min(triggerQty, rewardUnits.length);
  for (let k = 0; k < eligibleCount; k++) {
  const u = rewardUnits[k];
+ usedRewardUnitKeys.add(u.uk);
  const discAmt = Math.round(u.price * (u.pct / 100));
  extraPromoSavings += discAmt;
  lines[u.lineIdx].lineTotal = Math.max(0, lines[u.lineIdx].lineTotal - discAmt);
- lines[u.lineIdx].promoNote = r.name + ' (-' + u.pct + '%)';
+ addLineNote(u.lineIdx, r.name + ' (-' + u.pct + '%)');
  }
  } else if (triggerQty > 0 && rewardUnits.length === 0) {
- hints.push('Promo ' + r.name + ': Tambah produk ' + rewTargets.join('/') + ' untuk dapat diskon ' + r.val1 + '%!');
+ hints.push('Promo ' + r.name + ': Tambah produk ' + formatCrossTargetLabel(rewTargets) + ' untuk dapat diskon ' + r.val1 + '%!');
  }
  });
  }
@@ -3350,7 +4124,12 @@ function downloadSinglePoster() {
  + '</div>'
  + '<p class="text-[11px] text-slate-500 mt-0.5">' + escapeHtml(l.item.color) + ' • Size ' + escapeHtml(l.size) + '</p>'
  + '<div class="flex items-center justify-between mt-2 gap-2">'
- + '<div>' + beforeHtml + '<div class="flex items-center gap-1 mt-0.5"><span class="text-xs sm:text-sm font-extrabold ' + priceColor + '">' + formatRp(l.unitPrice) + '</span>' + discBadge + '</div>' + (l.promoNote ? ('<div class="text-[10px] font-bold text-indigo-700 mt-0.5">✨ ' + escapeHtml(l.promoNote) + '</div>') : '') + '</div>'
+ + '<div class="min-w-0">' + beforeHtml + '<div class="flex items-center gap-1 mt-0.5"><span class="text-xs sm:text-sm font-extrabold ' + priceColor + '">' + formatRp(l.unitPrice) + '</span>' + discBadge + '</div>'
+ + ((l.qty > 1 || l.lineTotal < l.normalLine)
+ ? ('<div class="text-[10px] font-bold text-slate-600 mt-0.5">Subtotal: ' + (l.lineTotal < l.normalLine && l.appliedDiscPct === 0 ? ('<span class="line-through text-slate-400 mr-1">' + formatRp(l.normalLine) + '</span>') : '') + '<span class="text-navy font-extrabold">' + formatRp(l.lineTotal) + '</span></div>')
+ : '')
+ + (l.promoNote ? ('<div class="text-[10px] font-bold text-indigo-700 mt-0.5">✨ ' + escapeHtml(l.promoNote) + '</div>') : '')
+ + '</div>'
  + '<div class="flex items-center border border-slate-200 rounded-lg overflow-hidden text-xs shrink-0">'
  + '<button type="button" onclick="updateCartQty(' + idx + ', -1)" class="px-2 py-1 bg-slate-50 hover:bg-slate-100 font-bold">−</button>'
  + '<span class="px-2.5 font-bold">' + l.qty + '</span>'
@@ -3425,7 +4204,8 @@ function downloadSinglePoster() {
 
  let text = 'Halo kak, saya mau konfirmasi produk:\n';
  calc.lines.forEach(function(l, i) {
- text += (i + 1) + '. ' + l.skuCode + ' - ' + l.displaySkuName + ' (' + l.qty + 'x @ ' + formatRp(l.unitPrice) + ') = ' + formatRp(l.lineTotal) + '\n';
+ const noteSuffix = l.promoNote ? (' [' + l.promoNote + ']') : '';
+ text += (i + 1) + '. ' + l.skuCode + ' - ' + l.displaySkuName + ' (' + l.qty + 'x @ ' + formatRp(l.unitPrice) + ') = ' + formatRp(l.lineTotal) + noteSuffix + '\n';
  });
 
  if (isEigerMember) {
@@ -3433,6 +4213,9 @@ function downloadSinglePoster() {
  }
 
  text += '\nTotal Before: ' + formatRp(calc.subtotalNormal);
+ if (calc.itemDiscTotal > 0) {
+ text += '\nDiskon / Hemat Promo Produk: -' + formatRp(calc.itemDiscTotal);
+ }
  if (calc.appliedCashback) {
  text += '\n' + calc.appliedCashback.name + ': -' + formatRp(calc.cashbackAmount);
  }
@@ -3443,6 +4226,189 @@ function downloadSinglePoster() {
  text += '\napakah sudah sesuai?';
 
  openWaUrl(text);
+ }
+
+ function renderModalAdminExtras(item, sku) {
+ const capEl = document.getElementById('modalAdminCapBadge');
+ const binEl = document.getElementById('modalSkuBinInfo');
+ const adminActive = isAdminViewActive();
+
+ if (capEl) {
+ if (adminActive && item) {
+ const cap = getItemDiscountCap(item);
+ if (cap !== null && cap !== undefined) {
+ capEl.innerHTML = '<span class="inline-block px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold">🔒 Batas Diskon Maks.: ' + cap + '%</span>';
+ capEl.classList.remove('hidden');
+ } else {
+ capEl.classList.add('hidden');
+ capEl.innerHTML = '';
+ }
+ } else {
+ capEl.classList.add('hidden');
+ capEl.innerHTML = '';
+ }
+ }
+
+ if (binEl) {
+ if (adminActive && sku && Array.isArray(sku.bins) && sku.bins.length > 0) {
+ binEl.textContent = '📍 Lokasi Bin (' + sku.size + '): ' + sku.bins.join(', ');
+ binEl.classList.remove('hidden');
+ } else {
+ binEl.classList.add('hidden');
+ binEl.textContent = '';
+ }
+ }
+ }
+
+ function updateAdminStatsBar() {
+ const bar = document.getElementById('adminStatsBar');
+ if (!bar) return;
+ if (!isAdminViewActive() || !allItems || allItems.length === 0) {
+ bar.classList.add('hidden');
+ return;
+ }
+ bar.classList.remove('hidden');
+ const total = allItems.length;
+ let withPhoto = 0;
+ for (let i = 0; i < total; i++) {
+ if (allItems[i].hasPhoto) withPhoto++;
+ }
+ const noPhoto = total - withPhoto;
+ const pct = total > 0 ? ((withPhoto / total) * 100) : 0;
+
+ document.getElementById('adminPhotoProgressText').textContent =
+ 'Progres Foto: ' + withPhoto.toLocaleString('id-ID') + ' / ' + total.toLocaleString('id-ID') + ' varian';
+ document.getElementById('adminPhotoPctText').textContent = pct.toFixed(1) + '%';
+ document.getElementById('adminPhotoProgressFill').style.width = pct.toFixed(1) + '%';
+
+ const sheetCount = Object.keys(sheetKeysMap || {}).filter(function(k) {
+ return Array.isArray(sheetKeysMap[k]) && sheetKeysMap[k].length > 0;
+ }).length;
+ const metaEl = document.getElementById('adminActivePromoMeta');
+ const activeRuleCount = (allPromoRules || []).length;
+ metaEl.textContent = 'Promo Aktif: ' + activeRuleCount + (sheetCount > 0 ? (' • ' + sheetCount + ' tab') : '');
+
+ const btn = document.getElementById('btnAdminNoPhoto');
+ if (selectedPhoto === 'WITHOUT') {
+ btn.textContent = 'Tampilkan Semua Foto';
+ btn.className = 'px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-white font-bold transition whitespace-nowrap';
+ } else {
+ btn.textContent = 'Belum Berfoto (' + noPhoto.toLocaleString('id-ID') + ')';
+ btn.className = 'px-2.5 py-1 rounded-md bg-navy hover:bg-navy-light text-white font-bold transition whitespace-nowrap';
+ }
+ }
+
+ function toggleQuickNoPhotoFilter() {
+ selectedPhoto = selectedPhoto === 'WITHOUT' ? 'ALL' : 'WITHOUT';
+ updateFilterPillLabels();
+ applyFiltersAndRender(true);
+ updateAdminStatsBar();
+ }
+
+ function updateFloatingCartBar() {
+ const bar = document.getElementById('floatingCartBar');
+ if (!bar) return;
+ const drawer = document.getElementById('cartDrawer');
+ const modal = document.getElementById('productModal');
+ const drawerOpen = drawer && !drawer.classList.contains('hidden');
+ const modalOpen = modal && !modal.classList.contains('hidden');
+
+ if (isAdminViewActive() || !cart || cart.length === 0 || drawerOpen || modalOpen) {
+ bar.classList.add('hidden');
+ return;
+ }
+
+ const totalQty = cart.reduce(function(s, c) { return s + (c.qty || 0); }, 0);
+ if (totalQty <= 0) {
+ bar.classList.add('hidden');
+ return;
+ }
+
+ const calc = calculateCartTotals();
+ document.getElementById('fcbCountBadge').textContent = totalQty;
+ document.getElementById('fcbTotalText').textContent = formatRp(calc.grandTotal);
+ const totalSave = calc.itemDiscTotal + calc.cashbackAmount + calc.memberCashbackAmount;
+ document.getElementById('fcbSubText').textContent = totalSave > 0
+ ? ('Hemat ' + formatRp(totalSave) + ' • Ketuk untuk lihat rincian')
+ : 'Ketuk untuk konfirmasi via WhatsApp';
+ bar.classList.remove('hidden');
+ }
+
+ function handleDeepLinkParams(params) {
+ if (!params) return;
+ const qParam = String(params.q || '').trim();
+ const skuParam = String(params.sku || '').trim().toUpperCase();
+
+ if (qParam) {
+ document.getElementById('searchInput').value = qParam;
+ document.getElementById('btnClearSearch').classList.remove('hidden');
+ applyFiltersAndRender(true);
+ }
+ if (skuParam) {
+ const target = allItems.find(function(it) {
+ return it.key.toUpperCase() === skuParam || it.generic.toUpperCase() === skuParam;
+ });
+ if (target) {
+ openProductModal(encodeURIComponent(target.key));
+ } else if (!qParam) {
+ document.getElementById('searchInput').value = skuParam;
+ document.getElementById('btnClearSearch').classList.remove('hidden');
+ applyFiltersAndRender(true);
+ }
+ }
+ }
+
+ function applyDeepLinkFromUrl() {
+ try {
+ if (hasGasRuntime() && google.script && google.script.url && google.script.url.getLocation) {
+ google.script.url.getLocation(function(loc) {
+ if (loc && loc.parameter) handleDeepLinkParams(loc.parameter);
+ });
+ return;
+ }
+ const sp = new URLSearchParams(window.location.search || '');
+ const params = {};
+ if (sp.get('sku')) params.sku = sp.get('sku');
+ if (sp.get('q')) params.q = sp.get('q');
+ if (params.sku || params.q) handleDeepLinkParams(params);
+ } catch (e) {}
+ }
+
+ function copyCurrentProductLink() {
+ if (!currentModalItem) return;
+ let baseUrl = '';
+ try {
+ baseUrl = window.location.origin + window.location.pathname;
+ } catch (e) {
+ baseUrl = '';
+ }
+ const url = (baseUrl && baseUrl.indexOf('http') === 0)
+ ? (baseUrl + '?sku=' + encodeURIComponent(currentModalItem.key))
+ : ('?sku=' + encodeURIComponent(currentModalItem.key));
+
+ if (navigator.clipboard && navigator.clipboard.writeText) {
+ navigator.clipboard.writeText(url)
+ .then(function() { showToast('Link produk disalin!'); })
+ .catch(function() { fallbackCopyText(url); });
+ } else {
+ fallbackCopyText(url);
+ }
+ }
+
+ function fallbackCopyText(text) {
+ try {
+ const ta = document.createElement('textarea');
+ ta.value = text;
+ ta.style.position = 'fixed';
+ ta.style.opacity = '0';
+ document.body.appendChild(ta);
+ ta.select();
+ document.execCommand('copy');
+ document.body.removeChild(ta);
+ showToast('Link produk disalin!');
+ } catch (e) {
+ showToast('Gagal menyalin link produk.');
+ }
  }
 
  function formatRp(num) {
