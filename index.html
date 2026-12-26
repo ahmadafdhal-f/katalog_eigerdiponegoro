@@ -211,6 +211,11 @@
  class="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 whitespace-nowrap flex items-center gap-1.5 transition">
  <span id="pillSortLabel">Urut: Rekomendasi</span> <span class="text-[10px] opacity-70">▾</span>
  </button>
+
+ <button type="button" id="pillMemberBtn" onclick="toggleEigerMember()" title="Aktifkan status Member Eiger (kirimkan barcode member EAC)"
+ class="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-bold text-amber-800 whitespace-nowrap flex items-center gap-1.5 transition">
+ <span id="pillMemberLabel">👑 Member: OFF</span>
+ </button>
  </div>
 
  <!-- Popover Floating (Sub-Kategori MC Lv.4, Promo, Series/Class, Foto, Urut) -->
@@ -569,13 +574,13 @@
  <div id="cartFooter" class="border-t border-slate-200 bg-white p-4 space-y-2.5 shrink-0">
  <!-- SAKLAR TOGGLE MEMBER EIGER -->
  <div id="memberToggleCard" onclick="toggleEigerMember()"
- class="hidden cursor-pointer select-none rounded-xl border border-amber-300 bg-amber-50/80 p-3 transition flex items-center justify-between gap-3">
+ class="cursor-pointer select-none rounded-xl border border-amber-300 bg-amber-50/80 p-3 transition flex items-center justify-between gap-3">
  <div class="min-w-0">
  <div class="flex items-center gap-1.5">
  <span class="text-sm">👑</span>
  <span id="memberToggleTitle" class="text-xs sm:text-sm font-extrabold text-slate-800">Saya Member Eiger</span>
  </div>
- <p id="memberToggleDesc" class="text-[11px] text-slate-600 mt-0.5 leading-snug">Aktifkan untuk ekstra potongan Member Eiger!</p>
+ <p id="memberToggleDesc" class="text-[11px] text-slate-600 mt-0.5 leading-snug">Aktifkan jika transaksi menggunakan member EAC (kirimkan barcode member EAC saat chat Admin).</p>
  </div>
  <button type="button" id="memberSwitchBtn" role="switch" aria-checked="false"
  class="relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent bg-slate-300 transition-colors duration-200 focus:outline-none">
@@ -643,7 +648,7 @@
  // ================= KONFIGURASI BACKEND =================
  // Jika di-host di GitHub Pages / Netlify Drop, tempel URL Web App Apps Script (.../exec) di bawah ini:
  const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyUFj7ncpXzrwf_2D1fOlhXzYweRpXSj0Dz2YiU9G3DX2AXzp8ulg1uTmg4fnWeL3WZZw/exec';
- const FRONTEND_VERSION = 'V19';
+ const FRONTEND_VERSION = 'V20.1';
 
  const WA_PHONE = '6281120011470';
  const POSTER_FOOTER_CONTACT = 'WhatsApp: 0811-2001-1470 | TikTok: @eigerdiponegoro_';
@@ -664,6 +669,7 @@
  let hasAppliedDeepLink = false;
  let cashbackRules = [];
  let memberCashbackRules = [];
+ let memberDiscPctRules = [];
  let activeTimedDiscRules = [];
  let upcomingPromoRules = [];
  let currentPromoSignature = '';
@@ -707,8 +713,8 @@
  const mmSelected = { 1: null, 2: null };
 
  document.addEventListener('DOMContentLoaded', function() {
- updateHeaderModeUI();
  restoreCart();
+ updateHeaderModeUI();
  renderLoadingSkeleton();
  loadCatalog(false);
  function triggerFocusSync() {
@@ -901,6 +907,7 @@
  if (bottomCta) bottomCta.classList.toggle('hidden', adminActive);
  const statsBar = document.getElementById('adminStatsBar');
  if (statsBar) statsBar.classList.toggle('hidden', !adminActive);
+ updateHeaderMemberPill();
 
  if (adminActive) {
  tabKatalog.className = 'px-2.5 py-1 rounded-md text-xs font-semibold transition text-slate-200 hover:text-white whitespace-nowrap';
@@ -1078,7 +1085,11 @@
 }
 
 function getPosterPhotoBadgeSpec(it) {
- if (!it || !it.promoType || it.promoType === 'NORMAL') return null;
+ if (!it) return null;
+ if (isMemberDiscActiveOnItem(it)) {
+  return { text: it.memberDisc.badgeLabel, bg: '#d97706' };
+ }
+ if (!it.promoType || it.promoType === 'NORMAL') return null;
  if (it.promoType === 'BOGO') {
  return { text: 'BUY 1 GET 1', bg: '#4f46e5' };
  }
@@ -1320,7 +1331,26 @@ function renderMixMatchPoster() {
  const normal = it.normalPrice || 0;
  totalBefore += normal;
 
- if (crossMatch && idx === crossMatch.rewardIdx) {
+ if (isMemberDiscActiveOnItem(it)) {
+ const md = it.memberDisc;
+ totalEffective += md.price;
+ hasAnyDiscount = true;
+
+ ctx.textAlign = 'center';
+ ctx.fillStyle = '#64748b';
+ const beforeStr = 'Before: ' + formatRp(normal);
+ const bw = drawAutoFitText(ctx, beforeStr, midX, priceTop + 40, pW - 12, '600', 26, 18);
+ ctx.strokeStyle = '#94a3b8';
+ ctx.lineWidth = 2.5;
+ ctx.beginPath();
+ ctx.moveTo(midX - bw / 2, priceTop + 40);
+ ctx.lineTo(midX + bw / 2, priceTop + 40);
+ ctx.stroke();
+
+ drawRoundRect(ctx, pX, priceTop + 76, pW, 88, 16, '#fffbeb', '#d97706', 4);
+ ctx.fillStyle = '#b45309';
+ drawAutoFitText(ctx, formatRp(md.price), midX, priceTop + 120, pW - 28, '900', 38, 22);
+ } else if (crossMatch && idx === crossMatch.rewardIdx) {
  const netCross = Math.round(normal * (1 - crossMatch.effPct / 100));
  totalEffective += netCross;
  hasAnyDiscount = true;
@@ -1550,7 +1580,9 @@ function openSinglePosterModal(item) {
  document.getElementById('spSelectedMeta').textContent = item.generic + ' • ' + item.color + ' • Size: ' + item.sizes + ' • ' + formatRp(item.normalPrice);
 
  const badgeInput = document.getElementById('spBadgeText');
- if (item.promoType === 'BOGO') {
+ if (isMemberDiscActiveOnItem(item)) {
+ badgeInput.value = 'PROMO ' + item.memberDisc.name + ' (1×/MEMBER)';
+ } else if (item.promoType === 'BOGO') {
  badgeInput.value = 'PROMO BUY 1 GET 1 FREE';
  } else if (item.promoType === 'SECOND_DISC') {
  badgeInput.value = 'PROMO ITEM KE-2 DISKON ' + (item.disc2Pct || 0) + '%';
@@ -1607,9 +1639,11 @@ function renderSinglePoster() {
 
  // 2. Badge Promo / Ready Stock
  const badgeTxt = (document.getElementById('spBadgeText').value.trim() || 'READY STOCK').toUpperCase();
- const bannerColor = it.promoType === 'BOGO'
- ? '#4f46e5'
- : (it.promoType === 'SECOND_DISC' ? '#0d9488' : (it.promoType !== 'NORMAL' ? '#ef6c20' : '#0b2d52'));
+ const bannerColor = isMemberDiscActiveOnItem(it)
+ ? '#d97706'
+ : (it.promoType === 'BOGO'
+  ? '#4f46e5'
+  : (it.promoType === 'SECOND_DISC' ? '#0d9488' : (it.promoType !== 'NORMAL' ? '#ef6c20' : '#0b2d52')));
  drawRoundRect(ctx, 56, 224, W - 112, 76, 16, bannerColor, null);
  ctx.fillStyle = '#ffffff';
  drawAutoFitText(ctx, badgeTxt, W / 2, 262, W - 156, '900', 30, 18);
@@ -1645,7 +1679,7 @@ function renderSinglePoster() {
  }
 
  // Badge promo di pojok kiri atas bingkai foto
- if (it.promoType !== 'NORMAL') {
+ if (isMemberDiscActiveOnItem(it) || it.promoType !== 'NORMAL') {
  drawPhotoPromoBadge(ctx, it, pX, pY, pW, true);
  } else if (it.crossPromoBadges && it.crossPromoBadges.length > 0) {
  const cb0 = it.crossPromoBadges[0];
@@ -1666,7 +1700,27 @@ function renderSinglePoster() {
  const priceY = cardY + 980;
  const normal = it.normalPrice || 0;
 
- if (it.promoType === 'TIERED') {
+ if (isMemberDiscActiveOnItem(it)) {
+ const md = it.memberDisc;
+ ctx.fillStyle = '#64748b';
+ const bTxt = 'Before: ' + formatRp(normal);
+ const bw = drawAutoFitText(ctx, bTxt, W / 2, priceY + 8, pW - 24, '600', 32, 20);
+ ctx.strokeStyle = '#64748b';
+ ctx.lineWidth = 3;
+ ctx.beginPath();
+ ctx.moveTo(W / 2 - bw / 2, priceY + 8);
+ ctx.lineTo(W / 2 + bw / 2, priceY + 8);
+ ctx.stroke();
+
+ drawRoundRect(ctx, pX, priceY + 46, pW, 112, 20, '#d97706', null);
+ ctx.fillStyle = '#ffffff';
+ drawAutoFitText(ctx, formatRp(md.price), W / 2, priceY + 102, pW - 48, '900', 54, 30);
+
+ const subMsg = (md.replacedPct > 0 ? ('Ganti disc ' + md.replacedPct + '% • ') : '') + 'Khusus Member • Maks. 1× pakai/member';
+ drawRoundRect(ctx, pX, priceY + 170, pW, 50, 12, '#fffbeb', '#d97706', 3);
+ ctx.fillStyle = '#92400e';
+ drawAutoFitText(ctx, subMsg, W / 2, priceY + 195, pW - 36, '800', 22, 15);
+ } else if (it.promoType === 'TIERED') {
  const d1 = it.disc1Pct || 30;
  const d2 = it.disc2Pct || 50;
  const p1 = it.price1 || Math.round(normal * (1 - d1 / 100));
@@ -1709,6 +1763,11 @@ function renderSinglePoster() {
  drawRoundRect(ctx, pX, priceY + 48, pW, 118, 20, '#ef6c20', null);
  ctx.fillStyle = '#ffffff';
  drawAutoFitText(ctx, formatRp(p1), W / 2, priceY + 107, pW - 48, '900', 54, 30);
+ if (!isEigerMember && it.memberDisc) {
+ drawRoundRect(ctx, pX, priceY + 176, pW, 48, 12, '#fffbeb', '#d97706', 3);
+ ctx.fillStyle = '#92400e';
+ drawAutoFitText(ctx, 'Member Eiger: ' + formatRp(it.memberDisc.price) + ' (-' + it.memberDisc.pct + '% • 1× pakai/member)', W / 2, priceY + 200, pW - 36, '800', 22, 15);
+ }
  } else if (it.promoType === 'BOGO') {
  drawRoundRect(ctx, pX, priceY + 4, pW, 102, 18, '#0b2d52', null);
  ctx.fillStyle = '#ffffff';
@@ -1743,6 +1802,11 @@ function renderSinglePoster() {
  drawRoundRect(ctx, pX, priceY + 34, pW, 124, 20, '#0b2d52', null);
  ctx.fillStyle = '#ffffff';
  drawAutoFitText(ctx, formatRp(normal), W / 2, priceY + 96, pW - 48, '900', 50, 28);
+ if (!isEigerMember && it.memberDisc) {
+ drawRoundRect(ctx, pX, priceY + 170, pW, 48, 12, '#fffbeb', '#d97706', 3);
+ ctx.fillStyle = '#92400e';
+ drawAutoFitText(ctx, 'Member Eiger: ' + formatRp(it.memberDisc.price) + ' (-' + it.memberDisc.pct + '% • 1× pakai/member)', W / 2, priceY + 194, pW - 36, '800', 22, 15);
+ }
  }
 
  // Catatan Opsional
@@ -1796,6 +1860,7 @@ function downloadSinglePoster() {
  allItems = (res.items || []).map(function(it) {
  it.sizes = formatSortedSizes(it.sizes);
  it.crossPromoBadges = [];
+ it.memberDisc = null;
  if (Array.isArray(it.sizeSkus) && it.sizeSkus.length > 0) {
  it.sizeSkus = it.sizeSkus.map(function(sk) {
  const sz = sk.s || 'All Size';
@@ -2097,9 +2162,13 @@ function downloadSinglePoster() {
  const itLv4 = (it.sohLv4 || it.catLv4 || itLv3).toUpperCase();
 
  const hasCross = Boolean(it.crossPromoBadges && it.crossPromoBadges.length > 0);
- if (activePromoFilter === 'PROMO' && it.promoType === 'NORMAL' && !hasCross) return false;
- if (activePromoFilter === 'NORMAL' && (it.promoType !== 'NORMAL' || hasCross)) return false;
- if (activePromoFilter.indexOf('CROSS:') === 0) {
+ const memOnItem = isMemberDiscActiveOnItem(it);
+ if (activePromoFilter === 'PROMO' && it.promoType === 'NORMAL' && !hasCross && !memOnItem) return false;
+ if (activePromoFilter === 'NORMAL' && (it.promoType !== 'NORMAL' || hasCross || memOnItem)) return false;
+ if (activePromoFilter.indexOf('MEMDISC:') === 0) {
+ const rid = activePromoFilter.slice(8);
+ if (!it.memberDisc || it.memberDisc.ruleId !== rid) return false;
+ } else if (activePromoFilter.indexOf('CROSS:') === 0) {
  const rid = activePromoFilter.slice(6);
  if (!hasCross || !it.crossPromoBadges.some(function(b) { return b.ruleId === rid; })) return false;
  } else if (activePromoFilter !== 'ALL' && activePromoFilter !== 'PROMO' && activePromoFilter !== 'NORMAL') {
@@ -2112,7 +2181,8 @@ function downloadSinglePoster() {
  if (selectedPhoto === 'WITHOUT' && it.hasPhoto) return false;
  if (q) {
  const crossNames = hasCross ? it.crossPromoBadges.map(function(b) { return b.name; }).join(' ') : '';
- const hay = (it.name + ' ' + it.generic + ' ' + it.color + ' ' + itLv3 + ' ' + itLv4 + ' ' + it.productClass + ' ' + it.promoLabel + ' ' + (it.promoSourceLabel || '') + ' ' + crossNames).toLowerCase();
+ const memName = it.memberDisc ? (it.memberDisc.name + ' ' + it.memberDisc.badgeLabel) : '';
+ const hay = (it.name + ' ' + it.generic + ' ' + it.color + ' ' + itLv3 + ' ' + itLv4 + ' ' + it.productClass + ' ' + it.promoLabel + ' ' + (it.promoSourceLabel || '') + ' ' + crossNames + ' ' + memName).toLowerCase();
  if (hay.indexOf(q) === -1) return false;
  }
  return true;
@@ -2363,7 +2433,9 @@ function renderProductCard(it) {
  }
 
  let promoBadge = '';
- if (it.promoType === 'BOGO') {
+ if (isMemberDiscActiveOnItem(it)) {
+ promoBadge = '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-amber-600 text-white text-[10px] font-extrabold shadow">👑 ' + escapeHtml(it.memberDisc.badgeLabel) + '</span>';
+ } else if (it.promoType === 'BOGO') {
  promoBadge = '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-indigo-600 text-white text-[10px] font-extrabold shadow">' + escapeHtml(it.promoLabel || 'BUY 1 GET 1') + '</span>';
  } else if (it.promoType === 'SECOND_DISC') {
  promoBadge = '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-teal-600 text-white text-[10px] font-extrabold shadow">' + escapeHtml(it.promoLabel) + '</span>';
@@ -2380,6 +2452,11 @@ function renderProductCard(it) {
  let priceHtml = '';
  if (it.normalPrice <= 0) {
  priceHtml = '<div class="text-xs font-semibold text-slate-400">Hubungi Staff</div>';
+ } else if (isMemberDiscActiveOnItem(it)) {
+ const repNote = it.memberDisc.replacedPct > 0 ? ('Ganti disc ' + it.memberDisc.replacedPct + '% • ') : '';
+ priceHtml = '<div class="text-[11px] text-slate-400 line-through">' + formatRp(it.normalPrice) + '</div>'
+ + '<div class="text-sm sm:text-base font-extrabold text-amber-700 leading-tight">' + formatRp(it.memberDisc.price) + ' <span class="text-[10px] font-bold text-amber-600">(-' + it.memberDisc.pct + '%)</span></div>'
+ + '<div class="text-[9.5px] font-bold text-amber-900 bg-amber-50 border border-amber-200 inline-block px-1.5 py-0.5 rounded mt-0.5">' + escapeHtml(repNote) + '1×/member</div>';
  } else if (it.promoType === 'BOGO') {
  priceHtml = '<div class="text-sm sm:text-base font-extrabold text-navy leading-tight">' + formatRp(it.normalPrice) + '</div>'
  + '<div class="text-[10px] font-bold text-indigo-700 bg-indigo-50 inline-block px-1.5 py-0.5 rounded mt-0.5">Beli 2: Bayar Harga Termahal</div>';
@@ -2453,7 +2530,7 @@ function renderProductCard(it) {
  + sizeSectionHtml
  + '</div>'
  + '<div class="pt-1.5 border-t border-slate-100 space-y-2">'
- + '<div>' + priceHtml + renderCardCrossPromoNote(it) + '</div>'
+ + '<div>' + priceHtml + ((!isEigerMember && it.memberDisc) ? ('<div class="text-[9.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 inline-block px-1.5 py-0.5 rounded mt-0.5 max-w-full truncate" title="Voucher berlaku 1× pakai per member, menggantikan diskon non-member">👑 Member: ' + formatRp(it.memberDisc.price) + ' (-' + it.memberDisc.pct + '% • 1×)</div>') : '') + renderCardCrossPromoNote(it) + '</div>'
  + actionButtons
  + '</div></div></article>';
 }
@@ -2521,9 +2598,25 @@ function quickOrderDirect(event, encodedKey) {
 
  ensureRealSkuIfFallback(item, baseSku).then(function(sku) {
  const skuName = sku.skuName || item.defaultSkuName || (item.name + ', ' + item.color + ', ' + sku.size);
- const msg = 'Halo kak, saya mau produk ' + item.generic + ', ' + skuName + '. Apakah harganya sudah sesuai?';
- openWaUrl(msg);
+ openWaUrl(buildDirectOrderWaMessage(item, skuName));
  });
+}
+
+function buildDirectOrderWaMessage(item, skuName) {
+ if (isMemberDiscActiveOnItem(item)) {
+ const md = item.memberDisc;
+ const repTxt = md.replacedPct > 0 ? (', ganti disc ' + md.replacedPct + '%') : '';
+ return 'Halo kak, saya mau produk ' + item.generic + ', ' + skuName
+  + '.\nHarga Member: ' + formatRp(md.price) + ' (Normal: ' + formatRp(item.normalPrice) + ', ' + md.name + ' -' + md.pct + '%' + repTxt + ').'
+  + '\nStatus Member: Member Eiger (saya kirimkan barcode member EAC • voucher maks. 1× pakai/member).'
+  + '\nApakah harganya sudah sesuai dan voucher masih tersedia?';
+ }
+ if (isEigerMember) {
+ return 'Halo kak, saya mau produk ' + item.generic + ', ' + skuName
+  + '.\nStatus Member: Member Eiger (saya kirimkan barcode member EAC).'
+  + '\nApakah harganya sudah sesuai?';
+ }
+ return 'Halo kak, saya mau produk ' + item.generic + ', ' + skuName + '. Apakah harganya sudah sesuai?';
 }
 
 function orderDirectFromModal() {
@@ -2537,8 +2630,7 @@ function orderDirectFromModal() {
  skuName: currentModalItem.defaultSkuName || (currentModalItem.name + ', ' + currentModalItem.color + ', ' + currentModalItem.sizes)
  };
  const skuName = sku.skuName || currentModalItem.defaultSkuName || (currentModalItem.name + ', ' + currentModalItem.color + ', ' + currentModalItem.sizes);
- const msg = 'Halo kak, saya mau produk ' + currentModalItem.generic + ', ' + skuName + '. Apakah harganya sudah sesuai?';
- openWaUrl(msg);
+ openWaUrl(buildDirectOrderWaMessage(currentModalItem, skuName));
 }
 
 function fetchVisiblePhotos(items) {
@@ -2688,6 +2780,7 @@ function fetchVisiblePhotos(items) {
  if (r.kind === 'CROSS PROMO' || r.kind === 'BUY X GET Y') return 'Disc ' + r.val1 + '%';
  if (r.kind === 'TIERED %') return 'Disc ' + r.val1 + '%/' + r.val2 + '%';
  if (r.kind === 'CASHBACK') return 'Hemat ' + formatRp(r.val1);
+ if (isMemberDiscPctKind(r.kind)) return 'Member -' + r.val1 + '% (1×)';
  if (r.kind === 'CASHBACK MEMBER' || r.kind === 'MEMBER CASHBACK') return 'Member +' + formatRp(r.val1);
  return 'Disc ' + r.val1 + '%';
  }
@@ -2791,6 +2884,56 @@ function isCrossPromoKind(kind) {
  return k === 'CROSS PROMO' || k === 'BUY X GET Y';
 }
 
+function isMemberDiscPctKind(kind) {
+ const k = String(kind || '').trim().toUpperCase();
+ return k === 'DISKON MEMBER %'
+  || k === 'MEMBER %'
+  || k === 'MEMBER DISC %'
+  || k === 'DISKON VOUCHER MEMBER %'
+  || k === 'VOUCHER MEMBER %';
+}
+
+function hasAnyActiveMemberPromo() {
+ return Boolean(
+  (memberCashbackRules && memberCashbackRules.length > 0)
+  || (memberDiscPctRules && memberDiscPctRules.length > 0)
+ );
+}
+
+function isMemberDiscActiveOnItem(it) {
+ return Boolean(isEigerMember && it && it.memberDisc && it.memberDisc.pct > 0);
+}
+
+function buildMemberDiscBadgeLabel(r, effPct) {
+ if (effPct < r.val1) return 'MEMBER ' + effPct + '%';
+ if (r.name && r.name.indexOf('%') !== -1 && r.name.length <= 18) return r.name;
+ return 'MEMBER ' + effPct + '%';
+}
+
+function updateHeaderMemberPill() {
+ const btn = document.getElementById('pillMemberBtn');
+ const lbl = document.getElementById('pillMemberLabel');
+ if (!btn || !lbl) return;
+ if (isAdminViewActive()) {
+  btn.classList.add('hidden');
+  return;
+ }
+ btn.classList.remove('hidden');
+ const topPct = (memberDiscPctRules && memberDiscPctRules.length > 0)
+  ? Math.max.apply(null, memberDiscPctRules.map(function(r) { return r.val1 || 0; }))
+  : 0;
+ btn.title = topPct > 0
+  ? 'Aktifkan status Member Eiger (voucher 1x pakai per member • kirimkan barcode member EAC)'
+  : 'Aktifkan status Member Eiger (kirimkan barcode member EAC)';
+ if (isEigerMember) {
+  btn.className = 'px-3 py-1.5 rounded-lg border-2 border-amber-500 bg-amber-500 hover:bg-amber-600 text-xs font-extrabold text-white whitespace-nowrap flex items-center gap-1.5 shadow-xs transition';
+  lbl.textContent = topPct > 0 ? ('👑 Member: ON (' + topPct + '% • 1×)') : '👑 Member: ON';
+ } else {
+  btn.className = 'px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-bold text-amber-800 whitespace-nowrap flex items-center gap-1.5 transition';
+  lbl.textContent = topPct > 0 ? ('👑 Member: OFF (' + topPct + '%)') : '👑 Member: OFF';
+ }
+}
+
 function formatCrossTargetLabel(targets) {
  return (targets || []).map(function(t) {
  const s = String(t || '').trim().toUpperCase();
@@ -2800,6 +2943,9 @@ function formatCrossTargetLabel(targets) {
 
 function getEffectiveSortPrice(it) {
  if (!it || (it.normalPrice || 0) <= 0) return 0;
+ if (isMemberDiscActiveOnItem(it)) {
+ return it.memberDisc.price > 0 ? it.memberDisc.price : it.normalPrice;
+ }
  if (it.promoType === 'SINGLE_DISC' || it.promoType === 'TIERED') {
  return it.price1 > 0 ? it.price1 : it.normalPrice;
  }
@@ -2809,6 +2955,7 @@ function getEffectiveSortPrice(it) {
 function getItemPromoSortRank(it) {
  if (it.promoType === 'BOGO') return 5;
  if (it.promoType === 'SECOND_DISC') return 4;
+ if (isMemberDiscActiveOnItem(it)) return 3.5;
  if (it.promoType === 'TIERED') return 3;
  if (it.promoType === 'SINGLE_DISC') return 2;
  if (it.crossPromoBadges && it.crossPromoBadges.length > 0) return 1.5;
@@ -2851,10 +2998,19 @@ function getDynamicPromoFilterOptions() {
  const groupBuckets = {};
  const crossBuckets = {};
 
+ const memDiscBuckets = {};
  for (let i = 0; i < allItems.length; i++) {
  const it = allItems[i];
  const hasCross = Boolean(it.crossPromoBadges && it.crossPromoBadges.length > 0);
- if (it.promoType !== 'NORMAL' || hasCross) {
+ const hasMemDisc = Boolean(it.memberDisc);
+ if (hasMemDisc) {
+  const mk = 'MEMDISC:' + it.memberDisc.ruleId;
+  if (!memDiscBuckets[mk]) {
+   memDiscBuckets[mk] = { val: mk, label: it.memberDisc.name + ' (Member)', count: 0, rank: 3.5 };
+  }
+  memDiscBuckets[mk].count++;
+ }
+ if (it.promoType !== 'NORMAL' || hasCross || isMemberDiscActiveOnItem(it)) {
  promoCount++;
  } else {
  normalCount++;
@@ -2892,6 +3048,7 @@ function getDynamicPromoFilterOptions() {
  }
 
  const dynGroups = Object.values(groupBuckets)
+ .concat(Object.values(memDiscBuckets))
  .concat(Object.values(crossBuckets))
  .filter(function(o) { return o.count > 0; })
  .sort(function(a, b) {
@@ -3067,16 +3224,27 @@ function recomputeEffectivePromos(opts) {
  .filter(function(r) { return r.kind === 'CASHBACK MEMBER' || r.kind === 'MEMBER CASHBACK'; })
  .sort(function(a, b) { return b.minReq - a.minReq; });
 
+ memberDiscPctRules = activeRules
+ .filter(function(r) { return isMemberDiscPctKind(r.kind); })
+ .map(function(r, idx) { return Object.assign({}, r, { _origIdx: idx }); })
+ .sort(function(a, b) {
+ const spDiff = getRuleSpecificity(b) - getRuleSpecificity(a);
+ if (spDiff !== 0) return spDiff;
+ if ((b.val1 || 0) !== (a.val1 || 0)) return (b.val1 || 0) - (a.val1 || 0);
+ return a._origIdx - b._origIdx;
+ });
+
  activeCrossPromoRules = activeRules.filter(function(r) {
  return isCrossPromoKind(r.kind);
  });
 
- // Urutkan aturan item: Spesifik (SHEET:/SKU > Kategori > ALL), lalu Jenis (BOGO > ITEM KE-2 > TIERED > DISKON %), lalu urutan baris
+ // Urutkan aturan item non-member: Spesifik (SHEET:/SKU > Kategori > ALL), lalu Jenis (BOGO > ITEM KE-2 > TIERED > DISKON %), lalu urutan baris
  const activeItemRules = activeRules
  .filter(function(r) {
  return r.kind !== 'CASHBACK'
  && r.kind !== 'CASHBACK MEMBER'
  && r.kind !== 'MEMBER CASHBACK'
+ && !isMemberDiscPctKind(r.kind)
  && !isCrossPromoKind(r.kind);
  })
  .map(function(r, idx) { return Object.assign({}, r, { _origIdx: idx }); })
@@ -3098,6 +3266,43 @@ function recomputeEffectivePromos(opts) {
 
  for (let i = 0; i < allItems.length; i++) {
  applyActiveRulesToItem(allItems[i], activeItemRules, sheetBogoAutoActive);
+ }
+
+ // Evaluasi DISKON MEMBER % (terpisah dari non-member agar bisa menggantikan DISKON 15%, BUKAN menumpuk, dan tetap mengecualikan DCNP & DISC 3050 bila Khusus Normal = YA)
+ for (let i = 0; i < allItems.length; i++) {
+ const it = allItems[i];
+ it.memberDisc = null;
+ if ((it.normalPrice || 0) <= 0 || memberDiscPctRules.length === 0) continue;
+ const tagSet = buildItemTagSet(it);
+ const itemCap = getItemDiscountCap(it);
+ const nonMemberMaxPct = Math.max(it.disc1Pct || 0, it.disc2Pct || 0);
+
+ for (let mi = 0; mi < memberDiscPctRules.length; mi++) {
+ const r = memberDiscPctRules[mi];
+ if (!itemMatchesTargetList(it, r.targets, tagSet)) continue;
+ // Jangan override BOGO atau ITEM KE-2
+ if (it.promoType === 'BOGO' || it.promoType === 'SECOND_DISC') continue;
+ // Jika Khusus Normal = YA: wajib basePromoType === 'NORMAL' (mengecualikan DCNP & DISC 3050, tapi tetap mengizinkan mengganti DISKON % non-member dari PROMO AKTIF!)
+ if (r.normalOnly && (it.basePromoType !== 'NORMAL' || it.promoType === 'TIERED')) continue;
+
+ let effPct = r.val1 || 0;
+ if (itemCap !== null && itemCap !== undefined) {
+  effPct = Math.min(effPct, itemCap);
+ }
+ // Pastikan tidak menampilkan tarif member yang tidak lebih hemat dari diskon non-member / DCNP
+ if (effPct <= 0 || effPct <= nonMemberMaxPct) continue;
+ if (!it.memberDisc || effPct > it.memberDisc.pct) {
+  it.memberDisc = {
+   ruleId: r.id,
+   name: r.name || ('MEMBER ' + effPct + '%'),
+   badgeLabel: buildMemberDiscBadgeLabel(r, effPct),
+   pct: effPct,
+   price: Math.round(it.normalPrice * (1 - effPct / 100)),
+   replacedPct: nonMemberMaxPct,
+   normalOnly: r.normalOnly
+  };
+ }
+ }
  }
 
  // Hitung badge CROSS PROMO (Buy X Get Y) setelah promo utama final
@@ -3139,6 +3344,7 @@ function recomputeEffectivePromos(opts) {
  filterAutoReset = true;
  }
  updateFilterPillLabels();
+ updateHeaderMemberPill();
 
  renderCashbackBanner();
  applyFiltersAndRender(Boolean(opts.resetPage));
@@ -3249,7 +3455,7 @@ function startPromoAutomation() {
  const msg = err && err.message ? err.message : String(err);
  if (!hasLoggedSyncMismatch && msg.indexOf('Unknown action') !== -1) {
  hasLoggedSyncMismatch = true;
- console.warn('[Katalog ' + FRONTEND_VERSION + '] Backend Apps Script belum mendukung getPromoSyncState. Pastikan Code_gs_V19 sudah di-deploy pada URL /exec yang sama.');
+ console.warn('[Katalog ' + FRONTEND_VERSION + '] Backend Apps Script belum mendukung getPromoSyncState. Pastikan Code_gs_V20 sudah di-deploy pada URL /exec yang sama.');
  }
  });
  }
@@ -3263,8 +3469,9 @@ function startPromoAutomation() {
  const hasTimedDisc = activeTimedDiscRules && activeTimedDiscRules.length > 0;
  const hasReg = cashbackRules && cashbackRules.length > 0;
  const hasMem = memberCashbackRules && memberCashbackRules.length > 0;
+ const hasMemDisc = memberDiscPctRules && memberDiscPctRules.length > 0;
 
- if (!hasUpcoming && !hasTimedDisc && !hasReg && !hasMem) {
+ if (!hasUpcoming && !hasTimedDisc && !hasReg && !hasMem && !hasMemDisc) {
  banner.classList.add('hidden');
  return;
  }
@@ -3308,6 +3515,17 @@ function startPromoAutomation() {
  ? (' • Sisa <span class="font-mono font-extrabold text-amber-200 tabular-nums" data-cd-ms="' + r._endsAtMs + '">' + formatCountdown(r._endsAtMs, nowMs) + '</span>')
  : '';
  return '<span class="px-3 py-0.5 rounded-full bg-amber-950/35 border border-amber-200/40 whitespace-nowrap shrink-0">👑 <strong>Member Eiger (' + escapeHtml(r.name) + ')</strong>: Min. ' + formatRp(r.minReq) + ' ekstra hemat <strong>+' + formatRp(r.val1) + '</strong>' + cdHtml + '</span>';
+ }).join('');
+ }
+
+ if (hasMemDisc) {
+ pillsHtml += memberDiscPctRules.map(function(r) {
+ pillCount++;
+ const cdHtml = r._endsAtMs
+ ? (' • Sisa <span class="font-mono font-extrabold text-amber-200 tabular-nums" data-cd-ms="' + r._endsAtMs + '">' + formatCountdown(r._endsAtMs, nowMs) + '</span>')
+ : '';
+ const scopeNote = r.normalOnly ? ' (kecuali DCNP/30-50%)' : '';
+ return '<span class="px-3 py-0.5 rounded-full bg-amber-950/50 border border-amber-200/60 whitespace-nowrap shrink-0">👑 <strong>Member Eiger (' + escapeHtml(r.name) + ')</strong>: Diskon <strong>' + r.val1 + '%</strong>' + scopeNote + ' • Voucher 1× pakai/member' + cdHtml + '</span>';
  }).join('');
  }
 
@@ -3377,7 +3595,9 @@ function startPromoAutomation() {
 
  function renderModalBadgesAndPrice(item) {
  let badges = '';
- if (item.promoType !== 'NORMAL') {
+ if (isMemberDiscActiveOnItem(item)) {
+ badges = '<span class="px-2 py-0.5 rounded text-[11px] font-bold text-white bg-amber-600">👑 ' + escapeHtml(item.memberDisc.badgeLabel) + '</span>';
+ } else if (item.promoType !== 'NORMAL') {
  const bg = item.promoType === 'BOGO'
  ? 'bg-indigo-600'
  : (item.promoType === 'SECOND_DISC' ? 'bg-teal-600' : (item.promoType === 'TIERED' ? 'bg-accent' : 'bg-red-600'));
@@ -3393,6 +3613,12 @@ function startPromoAutomation() {
  let pHtml = '';
  if (item.normalPrice <= 0) {
  pHtml = '<div class="text-base font-semibold text-slate-400">Hubungi Staff</div>';
+ } else if (isMemberDiscActiveOnItem(item)) {
+ const md = item.memberDisc;
+ const repInfo = md.replacedPct > 0 ? (' menggantikan diskon ' + md.replacedPct + '% (tidak digabung)') : '';
+ pHtml = '<div class="text-xs text-slate-400 line-through">' + formatRp(item.normalPrice) + '</div>'
+ + '<div class="text-lg font-extrabold text-amber-700">' + formatRp(md.price) + ' <span class="text-xs font-bold text-amber-600">(-' + md.pct + '%)</span></div>'
+ + '<div class="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg mt-1 leading-snug">👑 ' + escapeHtml(md.name) + ':' + repInfo + '. Berlaku <strong>1× pakai per member</strong> (verifikasi barcode member EAC di admin/kasir).</div>';
  } else if (item.promoType === 'BOGO') {
  pHtml = '<div class="text-lg font-extrabold text-navy">' + formatRp(item.normalPrice) + '</div>'
  + '<div class="text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-1 rounded mt-1">Promo Buy 1 Get 1 Free: Beli 2 item BOGO, cukup bayar harga termahal!</div>';
@@ -3408,6 +3634,14 @@ function startPromoAutomation() {
  + '<div class="text-lg font-extrabold text-red-600">' + formatRp(item.price1) + '</div>';
  } else {
  pHtml = '<div class="text-lg font-extrabold text-navy">' + formatRp(item.normalPrice) + '</div>';
+ }
+ if (!isEigerMember && item.memberDisc) {
+ const md = item.memberDisc;
+ const repInfo = md.replacedPct > 0 ? ('menggantikan disc ' + md.replacedPct + '%, ') : '';
+ pHtml += '<div class="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg mt-1 flex flex-wrap items-center justify-between gap-2">'
+ + '<span>👑 Member Eiger: <strong>' + formatRp(md.price) + ' (-' + md.pct + '%)</strong> • ' + repInfo + '1×/member</span>'
+ + '<button type="button" onclick="toggleEigerMember()" class="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-extrabold shrink-0">Aktifkan</button>'
+ + '</div>';
  }
  if (item.crossPromoBadges && item.crossPromoBadges.length > 0) {
  pHtml += item.crossPromoBadges.map(function(cb) {
@@ -3751,8 +3985,31 @@ function closeProductModal() {
  function toggleEigerMember() {
  isEigerMember = !isEigerMember;
  saveCart();
+ updateHeaderMemberPill();
+ applyFiltersAndRender(false);
+ const modal = document.getElementById('productModal');
+ if (currentModalItem && modal && !modal.classList.contains('hidden')) {
+ renderModalBadgesAndPrice(currentModalItem);
+ }
+ const drawer = document.getElementById('cartDrawer');
+ if (drawer && !drawer.classList.contains('hidden')) {
  renderCart();
- showToast(isEigerMember ? 'Mode Member Eiger aktif!' : 'Mode Member Eiger dinonaktifkan.');
+ }
+ const mmModal = document.getElementById('mixMatchModal');
+ if (mmModal && !mmModal.classList.contains('hidden')) {
+ renderMixMatchPoster();
+ }
+ const spModal = document.getElementById('singlePosterModal');
+ if (spModal && !spModal.classList.contains('hidden')) {
+ renderSinglePoster();
+ }
+ updateFloatingCartBar();
+ const hasDiscPromo = memberDiscPctRules && memberDiscPctRules.length > 0;
+ showToast(
+  isEigerMember
+   ? (hasDiscPromo ? 'Mode Member Eiger aktif! (Voucher diskon maks. 1×/member)' : 'Mode Member Eiger aktif! Kirimkan barcode member EAC saat konfirmasi.')
+   : 'Mode Member Eiger dinonaktifkan.'
+ );
  }
 
  function updateCartBadge() {
@@ -3815,7 +4072,8 @@ function closeProductModal() {
  const it = l.item;
  const matchTarget = itemMatchesTargetList(it, r.targets, null);
  if (!matchTarget) return;
- if (r.normalOnly && it.promoType !== 'NORMAL') return;
+ const effType = isMemberDiscActiveOnItem(it) ? 'MEMBER_DISC' : it.promoType;
+ if (r.normalOnly && effType !== 'NORMAL') return;
  eligibleTotal += l.lineTotal;
  });
 
@@ -3850,21 +4108,31 @@ function closeProductModal() {
  const hints = [];
  const seenGroups = new Set();
 
+ let memberDiscEligibleCount = 0;
+ let memberDiscPotentialExtraSavings = 0;
+ const memberDiscAppliedRuleNames = [];
+
  const lines = enriched.map(function(entry) {
  const it = entry.item;
  const normalLine = it.normalPrice * entry.qty;
+ let nonMemberUnit = it.normalPrice;
  let unitPrice = it.normalPrice;
  let appliedDiscPct = 0;
+ let isMemberDiscApplied = false;
+ const initNotes = [];
 
  if (it.promoType === 'SINGLE_DISC') {
+ nonMemberUnit = it.price1;
  unitPrice = it.price1;
  appliedDiscPct = it.disc1Pct;
  } else if (it.promoType === 'TIERED') {
  const grpQty = tieredGroupQty[it.promoGroupId] || entry.qty;
  if (grpQty >= it.minQty) {
+ nonMemberUnit = it.price2;
  unitPrice = it.price2;
  appliedDiscPct = it.disc2Pct;
  } else {
+ nonMemberUnit = it.price1;
  unitPrice = it.price1;
  appliedDiscPct = it.disc1Pct;
  if (!seenGroups.has(it.promoGroupId)) {
@@ -3872,6 +4140,22 @@ function closeProductModal() {
  const kurang = it.minQty - grpQty;
  hints.push('Promo ' + it.promoLabel + ': Tambah ' + kurang + ' pcs lagi untuk dapat diskon ' + it.disc2Pct + '%!');
  }
+ }
+ }
+
+ // Potensi ekstra hemat bila member diaktifkan (menggantikan diskon non-member, tidak menumpuk!)
+ if (it.memberDisc && it.memberDisc.pct > 0 && it.memberDisc.price < nonMemberUnit) {
+ memberDiscEligibleCount += entry.qty;
+ memberDiscPotentialExtraSavings += (nonMemberUnit - it.memberDisc.price) * entry.qty;
+ if (isEigerMember) {
+  unitPrice = it.memberDisc.price;
+  appliedDiscPct = it.memberDisc.pct;
+  isMemberDiscApplied = true;
+  if (memberDiscAppliedRuleNames.indexOf(it.memberDisc.name) === -1) {
+   memberDiscAppliedRuleNames.push(it.memberDisc.name);
+  }
+  const repTxt = it.memberDisc.replacedPct > 0 ? (', ganti disc ' + it.memberDisc.replacedPct + '%') : '';
+  initNotes.push(it.memberDisc.name + ' (-' + it.memberDisc.pct + '%' + repTxt + ')');
  }
  }
 
@@ -3884,10 +4168,17 @@ function closeProductModal() {
  displaySkuName: displaySkuName,
  unitPrice: unitPrice,
  appliedDiscPct: appliedDiscPct,
+ isMemberDiscApplied: isMemberDiscApplied,
+ promoNotes: initNotes,
+ promoNote: initNotes.join(' • '),
  lineTotal: lineTotal,
  normalLine: normalLine
  });
  });
+
+ if (isEigerMember && memberDiscEligibleCount > 0) {
+ hints.push('Voucher Member (' + memberDiscAppliedRuleNames.join(', ') + '): Maks. 1× pakai per member, menggantikan diskon non-member. Admin/kasir memverifikasi barcode member EAC.');
+ }
 
  // === V18: Kalkulasi BOGO, DISKON ITEM KE-2 & CROSS PROMO (mendukung SHEET:... & anti double-discount) ===
  let extraPromoSavings = 0;
@@ -3963,7 +4254,8 @@ function closeProductModal() {
  triggerQty += l.qty;
  }
  const isReward = itemMatchesTargetList(it, rewTargets, tagSet);
- if (isReward && (!r.normalOnly || it.promoType === 'NORMAL') && it.promoType !== 'BOGO') {
+ const effTypeCross = l.isMemberDiscApplied ? 'MEMBER_DISC' : it.promoType;
+ if (isReward && (!r.normalOnly || effTypeCross === 'NORMAL') && effTypeCross !== 'BOGO') {
  const itemCap = getItemDiscountCap(it);
  const effPct = (itemCap !== null && itemCap !== undefined) ? Math.min(r.val1 || 0, itemCap) : (r.val1 || 0);
  if (effPct > 0) {
@@ -4040,6 +4332,9 @@ function closeProductModal() {
  qualifiedMemberCashback: qualifiedMemberCashback,
  appliedMemberCashback: appliedMemberCashback,
  memberCashbackAmount: memberCashbackAmount,
+ memberDiscEligibleCount: memberDiscEligibleCount,
+ memberDiscPotentialExtraSavings: memberDiscPotentialExtraSavings,
+ memberDiscAppliedRuleNames: memberDiscAppliedRuleNames,
  grandTotal: grandTotal,
  hints: hints
  };
@@ -4049,11 +4344,8 @@ function closeProductModal() {
  const card = document.getElementById('memberToggleCard');
  if (!card) return;
 
- const hasMemberPromo = memberCashbackRules && memberCashbackRules.length > 0;
- if (!hasMemberPromo || calc.lines.length === 0) {
- card.classList.add('hidden');
- return;
- }
+ const hasCb = memberCashbackRules && memberCashbackRules.length > 0;
+ const hasDisc = memberDiscPctRules && memberDiscPctRules.length > 0;
 
  card.classList.remove('hidden');
  const titleEl = document.getElementById('memberToggleTitle');
@@ -4064,34 +4356,65 @@ function closeProductModal() {
  btn.setAttribute('aria-checked', isEigerMember ? 'true' : 'false');
 
  if (isEigerMember) {
- card.className = 'cursor-pointer select-none rounded-xl border border-emerald-400 bg-emerald-50 p-3 transition flex items-center justify-between gap-3';
- btn.className = 'relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent bg-emerald-600 transition-colors duration-200 focus:outline-none';
- knob.className = 'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 translate-x-5';
- titleEl.textContent = 'Member Eiger Aktif';
+  card.className = 'cursor-pointer select-none rounded-xl border border-emerald-400 bg-emerald-50 p-3 transition flex items-center justify-between gap-3';
+  btn.className = 'relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent bg-emerald-600 transition-colors duration-200 focus:outline-none';
+  knob.className = 'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 translate-x-5';
+  titleEl.textContent = hasDisc ? 'Member Eiger Aktif (1× Pakai/Member)' : 'Member Eiger Aktif';
 
- if (calc.appliedMemberCashback) {
- descEl.textContent = 'Extra cashback +' + formatRp(calc.appliedMemberCashback.amount) + ' diterapkan! Siapkan no. HP member saat chat Admin.';
+  const parts = [];
+  if (hasDisc && calc.lines.length > 0) {
+   if (calc.memberDiscEligibleCount > 0) {
+    parts.push('Diskon member diterapkan pada ' + calc.memberDiscEligibleCount + ' pcs (ekstra hemat ' + formatRp(calc.memberDiscPotentialExtraSavings) + ', menggantikan diskon non-member).');
+   } else {
+    parts.push('Diskon voucher member tidak berlaku untuk item DCNP / DISC 3050 di keranjangmu.');
+   }
+  }
+  if (hasCb) {
+   if (calc.appliedMemberCashback) {
+    parts.push('Extra cashback +' + formatRp(calc.appliedMemberCashback.amount) + ' diterapkan!');
+   } else {
+    const minRule = memberCashbackRules[memberCashbackRules.length - 1];
+    parts.push('Extra cashback mulai min. ' + formatRp(minRule.minReq) + '.');
+   }
+  }
+  if (!hasDisc && !hasCb) {
+   parts.push('Kirimkan barcode member EAC saat chat Admin untuk menikmati benefit transaksi member.');
+  } else {
+   parts.push('Kirimkan barcode member EAC saat chat Admin/kasir.');
+  }
+  descEl.textContent = parts.join(' ');
  } else {
- const minRule = memberCashbackRules[memberCashbackRules.length - 1];
- descEl.textContent = 'Extra cashback aktif mulai min. belanja ' + formatRp(minRule.minReq) + '. Siapkan no. HP member saat chat Admin.';
- }
- } else {
- card.className = 'cursor-pointer select-none rounded-xl border border-amber-300 bg-amber-50/80 p-3 transition flex items-center justify-between gap-3';
- btn.className = 'relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent bg-slate-300 transition-colors duration-200 focus:outline-none';
- knob.className = 'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 translate-x-0';
- titleEl.textContent = 'Saya Member Eiger';
+  card.className = 'cursor-pointer select-none rounded-xl border border-amber-300 bg-amber-50/80 p-3 transition flex items-center justify-between gap-3';
+  btn.className = 'relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent bg-slate-300 transition-colors duration-200 focus:outline-none';
+  knob.className = 'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 translate-x-0';
+  titleEl.textContent = hasDisc ? 'Saya Member Eiger (Voucher 1×/Member)' : 'Saya Member Eiger';
 
- if (calc.qualifiedMemberCashback) {
- descEl.textContent = 'Aktifkan untuk ekstra potongan +' + formatRp(calc.qualifiedMemberCashback.amount) + '!';
- } else {
- const maxRule = memberCashbackRules[0];
- const minRule = memberCashbackRules[memberCashbackRules.length - 1];
- descEl.textContent = 'Aktifkan untuk ekstra cashback hingga +' + formatRp(maxRule.val1) + ' (min. belanja ' + formatRp(minRule.minReq) + ').';
+  const parts = [];
+  if (hasDisc) {
+   if (calc.memberDiscPotentialExtraSavings > 0) {
+    parts.push('Aktifkan untuk diskon member (ekstra hemat +' + formatRp(calc.memberDiscPotentialExtraSavings) + ', menggantikan diskon non-member).');
+   } else {
+    const topPct = Math.max.apply(null, memberDiscPctRules.map(function(r) { return r.val1 || 0; }));
+    parts.push('Diskon member ' + topPct + '% berlaku untuk item harga normal (kecuali DCNP/DISC 3050).');
+   }
+  }
+  if (hasCb) {
+   if (calc.qualifiedMemberCashback) {
+    parts.push('Plus ekstra cashback +' + formatRp(calc.qualifiedMemberCashback.amount) + '!');
+   } else {
+    const maxRule = memberCashbackRules[0];
+    const minRule = memberCashbackRules[memberCashbackRules.length - 1];
+    parts.push('Extra cashback hingga +' + formatRp(maxRule.val1) + ' (min. ' + formatRp(minRule.minReq) + ').');
+   }
+  }
+  if (!hasDisc && !hasCb) {
+   parts.push('Aktifkan jika transaksi pakai member EAC untuk benefit member (kirimkan barcode member EAC saat chat Admin).');
+  }
+  descEl.textContent = parts.join(' ');
  }
- }
- }
+}
 
- function renderCart() {
+function renderCart() {
  const container = document.getElementById('cartItemsContainer');
  const calc = calculateCartTotals();
 
@@ -4108,9 +4431,11 @@ function closeProductModal() {
  ? '<div class="text-[10px] line-through text-slate-400 leading-none">' + formatRp(l.item.normalPrice) + '</div>'
  : '';
  const discBadge = l.appliedDiscPct > 0
- ? '<span class="px-1 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold">-' + l.appliedDiscPct + '%</span>'
+ ? (l.isMemberDiscApplied
+   ? '<span class="px-1 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">👑 -' + l.appliedDiscPct + '%</span>'
+   : '<span class="px-1 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold">-' + l.appliedDiscPct + '%</span>')
  : '';
- const priceColor = l.appliedDiscPct > 0 ? 'text-red-600' : 'text-navy';
+ const priceColor = l.isMemberDiscApplied ? 'text-amber-700' : (l.appliedDiscPct > 0 ? 'text-red-600' : 'text-navy');
 
  return '<div class="bg-white rounded-xl p-3 border border-slate-200 flex gap-3 items-start">'
  + '<div class="w-16 h-16 rounded-lg bg-slate-100 overflow-hidden shrink-0 flex items-center justify-center border border-slate-100">' + imgHtml + '</div>'
@@ -4209,7 +4534,10 @@ function closeProductModal() {
  });
 
  if (isEigerMember) {
- text += '\nStatus Member: Member Eiger (siap kirim no. HP member)';
+ text += '\nStatus Member: Member Eiger (saya kirimkan barcode member EAC)';
+ if (calc.memberDiscEligibleCount > 0 && calc.memberDiscAppliedRuleNames && calc.memberDiscAppliedRuleNames.length > 0) {
+  text += '\nCatatan Voucher: ' + calc.memberDiscAppliedRuleNames.join(', ') + ' — Maks. 1× pakai/member (mohon admin/kasir cek riwayat pemakaian)';
+ }
  }
 
  text += '\nTotal Before: ' + formatRp(calc.subtotalNormal);
