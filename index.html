@@ -155,7 +155,7 @@
  <!-- Search Bar -->
  <div class="mt-2.5 relative">
  <input type="text" id="searchInput" oninput="handleFilterChange()"
- placeholder="Cari nama produk, kode generic (91000...), atau warna..."
+ placeholder="Cari produk, kode (91000...), warna, atau istilah (mis. topi rimba, hydropack)..."
  class="w-full pl-9 pr-9 py-2 rounded-lg text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-accent shadow-inner">
  <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
  <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/>
@@ -232,6 +232,7 @@
  <span id="resultCount">Menyiapkan data...</span>
  <button type="button" onclick="resetAllFilters()" id="btnResetFilters" class="hidden text-accent font-semibold hover:underline">Reset Filter</button>
  </div>
+ <div id="searchSynonymHint" class="hidden text-[11px] text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-1.5 leading-snug"></div>
 
  <!-- Ringkasan Mode Admin (Progres Foto & Promo Sheet Aktif) -->
  <div id="adminStatsBar" class="hidden pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
@@ -280,6 +281,15 @@
  <div id="emptyState" class="hidden bg-white rounded-xl p-8 sm:p-10 text-center border border-slate-200 space-y-3">
  <p class="font-bold text-base text-slate-800">Belum ketemu size atau model favoritmu?</p>
  <p class="text-xs text-slate-500 max-w-md mx-auto">Produk yang kamu cari sedang kosong di katalog online atau belum ter-update. Tim toko kami siap bantu cek stok fisik di store!</p>
+ <div id="emptyQuickSuggestions" class="hidden flex flex-wrap items-center justify-center gap-1.5 pt-0.5 max-w-lg mx-auto">
+ <span class="w-full text-[11px] text-slate-500 font-semibold mb-0.5">Coba kata kunci populer:</span>
+ <button type="button" onclick="applyQuickSearchTerm('kaos lengan pendek')" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">Kaos Lengan Pendek</button>
+ <button type="button" onclick="applyQuickSearchTerm('kaos lengan panjang')" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">Kaos Lengan Panjang</button>
+ <button type="button" onclick="applyQuickSearchTerm('lengan pendek')" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">Lengan Pendek</button>
+ <button type="button" onclick="applyQuickSearchTerm('kemeja lengan panjang')" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">Kemeja Lengan Panjang</button>
+ <button type="button" onclick="applyQuickSearchTerm('topi rimba')" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">Topi Rimba</button>
+ <button type="button" onclick="applyQuickSearchTerm('hydropack')" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">Hydropack</button>
+ </div>
  <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
  <button type="button" id="btnEmptyChatWa" onclick="openEmptySearchWa()"
  class="px-4 py-2.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs sm:text-sm font-bold shadow transition flex items-center gap-1.5">
@@ -421,6 +431,27 @@
  class="w-full py-2 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition shadow-xs">
  Simpan Foto ke Sheet MASTER FOTO
  </button>
+ </div>
+ </div>
+
+ <!-- HAPUS FOTO (KHUSUS MODE ADMIN & PRODUK SUDAH BERFOTO — KONFIRMASI 2 LANGKAH) -->
+ <div id="modalDeletePhotoWrap" class="hidden pt-2 border-t border-emerald-200/80 space-y-2">
+ <button type="button" id="btnOpenDeletePhoto" onclick="toggleDeletePhotoConfirm(true)"
+ class="w-full py-1.5 px-3 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-red-700 text-xs font-bold transition">
+ 🗑️ Hapus Foto Ini
+ </button>
+ <div id="deletePhotoConfirmBox" class="hidden rounded-lg border border-red-300 bg-red-50 p-2.5 space-y-2">
+ <p id="deletePhotoConfirmText" class="text-[11px] text-red-900 font-semibold leading-snug"></p>
+ <div class="grid grid-cols-2 gap-2">
+ <button type="button" id="btnCancelDeletePhoto" onclick="toggleDeletePhotoConfirm(false)"
+ class="py-1.5 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition">
+ Batal
+ </button>
+ <button type="button" id="btnConfirmDeletePhoto" onclick="confirmDeleteProductPhoto()"
+ class="py-1.5 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition shadow-xs">
+ Ya, Hapus Foto
+ </button>
+ </div>
  </div>
  </div>
  </div>
@@ -648,7 +679,7 @@
  // ================= KONFIGURASI BACKEND =================
  // Jika di-host di GitHub Pages / Netlify Drop, tempel URL Web App Apps Script (.../exec) di bawah ini:
  const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyUFj7ncpXzrwf_2D1fOlhXzYweRpXSj0Dz2YiU9G3DX2AXzp8ulg1uTmg4fnWeL3WZZw/exec';
- const FRONTEND_VERSION = 'V20.1';
+ const FRONTEND_VERSION = 'V22';
 
  const WA_PHONE = '6281120011470';
  const POSTER_FOOTER_CONTACT = 'WhatsApp: 0811-2001-1470 | TikTok: @eigerdiponegoro_';
@@ -664,6 +695,12 @@
  let bogoKeySet = new Set();
  let sheetKeysMap = {};
  let sheetKeySets = {};
+ let synonymRules = [];
+ let compiledSynonymRules = [];
+ let activeSearchSynHints = [];
+ const FALLBACK_SYNONYM_RULES = [{"t": ["KAOS LENGAN PANJANG", "BAJU LENGAN PANJANG", "TSHIRT LENGAN PANJANG", "T-SHIRT LENGAN PANJANG", "KAOS PANJANG"], "m": ["T-SHIRT (LONG SLEEVES)", "LS", "L/S", "LONG SLEEVE"], "c": ["TOP"], "x": ["FLANNEL", "POLO", "T-SHIRT (SHORT SLEEVES)", "SS", "S/S", "SHORT SLEEVE"]}, {"t": ["KAOS LENGAN PENDEK", "BAJU LENGAN PENDEK", "KAOS PENDEK"], "m": ["T-SHIRT (SHORT SLEEVES)", "SS", "S/S", "SHORT SLEEVE", "T-SHIRT", "TEES", "TSHIRT", "JERSEY"], "c": ["TOP"], "x": ["FLANNEL", "POLO", "T-SHIRT (LONG SLEEVES)", "T-SHIRT (SLEEVELESS)", "LS", "L/S", "LONG SLEEVE", "LONG"]}, {"t": ["OBLONG", "TEES", "T-SHIRT", "TSHIRT", "KAOS"], "m": ["T-SHIRT (SHORT SLEEVES)", "T-SHIRT (LONG SLEEVES)", "T-SHIRT (SLEEVELESS)", "T-SHIRT", "TEES", "TSHIRT", "JERSEY"], "c": ["TOP"], "x": ["FLANNEL", "POLO"]}, {"t": ["POLO LENGAN PANJANG", "KAOS KERAH LENGAN PANJANG", "POLO PANJANG", "POLO LS"], "m": ["POLO SHIRT (LONG SLEEVES)"], "c": ["TOP"], "x": ["POLO SHIRT (SHORT SLEEVES)", "T-SHIRT (SHORT SLEEVES)", "T-SHIRT (LONG SLEEVES)", "SS", "S/S", "SHORT SLEEVE"]}, {"t": ["POLO LENGAN PENDEK", "KAOS KERAH LENGAN PENDEK", "POLO PENDEK", "POLO SS"], "m": ["POLO SHIRT (SHORT SLEEVES)"], "c": ["TOP"], "x": ["POLO SHIRT (LONG SLEEVES)", "T-SHIRT (SHORT SLEEVES)", "T-SHIRT (LONG SLEEVES)", "LS", "L/S", "LONG SLEEVE"]}, {"t": ["KAOS KERAH", "POLO", "POLO SHIRT", "POLOSHIRT"], "m": ["POLO SHIRT (SHORT SLEEVES)", "POLO SHIRT (LONG SLEEVES)", "POLO"], "c": ["TOP"], "x": []}, {"t": ["KEMEJA LENGAN PANJANG", "KEMEJA PANJANG"], "m": ["SHIRT (LONG SLEEVES)", "LS", "L/S", "LONG SHIRT", "LONG SLEEVE"], "c": ["SHIRT"], "x": ["SHIRT (SHORT SLEEVES)", "SS", "S/S", "SHORT SLEEVE", "SHORT SHIRT"]}, {"t": ["KEMEJA LENGAN PENDEK", "KEMEJA PENDEK"], "m": ["SHIRT (SHORT SLEEVES)", "SS", "S/S", "SHORT SLEEVE", "SHORT SHIRT"], "c": ["SHIRT"], "x": ["SHIRT (LONG SLEEVES)", "LS", "L/S", "LONG SLEEVE", "LONG SHIRT", "LONG"]}, {"t": ["LENGAN PANJANG", "LONG SLEEVE", "LONG SLEEVES", "TANGAN PANJANG"], "m": ["T-SHIRT (LONG SLEEVES)", "SHIRT (LONG SLEEVES)", "POLO SHIRT (LONG SLEEVES)", "LS", "L/S", "LONG SLEEVE", "LONG SHIRT"], "c": ["TOP", "SHIRT"], "x": ["T-SHIRT (SHORT SLEEVES)", "SHIRT (SHORT SLEEVES)", "POLO SHIRT (SHORT SLEEVES)", "T-SHIRT (SLEEVELESS)", "SS", "S/S", "SHORT SLEEVE", "SHORT SHIRT"]}, {"t": ["LENGAN PENDEK", "SHORT SLEEVE", "SHORT SLEEVES", "TANGAN PENDEK"], "m": ["T-SHIRT (SHORT SLEEVES)", "SHIRT (SHORT SLEEVES)", "POLO SHIRT (SHORT SLEEVES)", "SS", "S/S", "SHORT SLEEVE", "SHORT SHIRT"], "c": ["TOP", "SHIRT"], "x": ["T-SHIRT (LONG SLEEVES)", "SHIRT (LONG SLEEVES)", "POLO SHIRT (LONG SLEEVES)", "T-SHIRT (SLEEVELESS)", "LS", "L/S", "LONG SLEEVE", "LONG SHIRT", "LONG"]}, {"t": ["BAJU", "ATASAN"], "m": ["TOP", "SHIRT", "SWEATER", "JACKET"], "c": ["APPAREL"], "x": []}, {"t": ["KEMEJA", "FLANEL", "FLANNEL", "HEM"], "m": ["SHIRT", "FLANNEL"], "c": ["SHIRT", "TOP"], "x": []}, {"t": ["JAS HUJAN", "RAIN COAT", "RAINCOAT", "MANTOL", "MANTEL HUJAN", "PONCO"], "m": ["RAINWEAR", "RAINSUIT", "PONCHO"], "c": ["APPAREL"], "x": []}, {"t": ["JAKET ANTI AIR", "JAKET WATERPROOF", "JAKET HUJAN"], "m": ["WATERPROOF JACKET", "WP", "WATERPROOF", "RAIN"], "c": ["JACKET", "RAINWEAR"], "x": []}, {"t": ["JAKET ANTI ANGIN", "JAKET WINDBREAKER", "WINDBREAKER", "JAKET WINDPROOF"], "m": ["WINDPROOF JACKET", "WINDPROOF", "WINDBREAKER", "SOFTSHELL JACKET"], "c": ["JACKET"], "x": []}, {"t": ["JAKET GUNUNG", "JAKET OUTDOOR", "JAKET HIKING", "JAKET MOTOR", "JAKET RIDING", "JAKET"], "m": ["JACKET", "PARKA", "WINDBREAKER", "ANORAK"], "c": ["APPAREL"], "x": []}, {"t": ["ROMPI", "VEST", "ROMPI MOTOR", "ROMPI GUNUNG"], "m": ["VEST"], "c": ["APPAREL"], "x": []}, {"t": ["SWETER", "SWEATER", "HOODIE", "JAKET HOODIE", "CREWNECK", "SWEATSHIRT", "RAJUT"], "m": ["SWEATER", "HOODIE", "SWEATSHIRT", "KNITWEAR", "NON-HOODIE"], "c": ["APPAREL"], "x": []}, {"t": ["CELANA PANJANG", "CELANA GUNUNG", "CELANA HIKING", "CELANA PDL", "CELANA CARGO", "CELANA"], "m": ["PANTS"], "c": ["APPAREL"], "x": []}, {"t": ["CELANA PENDEK", "KOLOR", "SHORT PANTS", "SHORTS"], "m": ["SHORTS", "SHORT"], "c": ["SHORTS"], "x": []}, {"t": ["BASELAYER", "BASE LAYER", "MANSET BAJU", "DALAMAN"], "m": ["BASELAYER", "UNDERWEAR"], "c": ["APPAREL", "ACCESSORIES"], "x": []}, {"t": ["GAMIS", "DRESS", "BAJU MUSLIMAH", "TUNIK"], "m": ["GOWN", "DRESS (REGULAR)"], "c": ["APPAREL"], "x": []}, {"t": ["HYDROPACK", "HIDROPACK", "HIDROPAK", "HIDRO PACK", "HYDRO PACK", "TAS AIR", "HYDRATION", "HYDRATION PACK", "TAS HYDRATION"], "m": ["HYDROPACK", "HYDRATION"], "c": ["BAGS"], "x": []}, {"t": ["TAS LARI", "TAS TRAIL", "RUNNING BAG", "RUNNING BELT", "SABUK LARI", "TRAIL RUN"], "m": ["HYDROPACK", "RUN", "RUNNING", "BELT"], "c": ["BAGS"], "x": []}, {"t": ["TAS GUNUNG", "CARRIER", "KERIL", "TAS HIKING", "TAS NAIK GUNUNG", "TAS CAMPING", "RANSEL GUNUNG"], "m": ["RUCKSACK", "CARRIER", "HYDROPACK", "TRAVEL BACKPACK", "40L", "45L", "50L", "55L", "60L", "65L", "75L"], "c": ["BAGS"], "x": []}, {"t": ["TAS SEKOLAH", "TAS KULIAH", "TAS KERJA", "TAS LAPTOP", "RANSEL", "BACKPACK", "DAYPACK"], "m": ["DAYPACK", "LAPTOP", "BACKPACK", "RUCKSACK"], "c": ["BAGS"], "x": []}, {"t": ["TAS SELEMPANG", "SELEMPANG", "SLING BAG", "SLINGBAG", "TRAVEL POUCH", "TAS HP"], "m": ["TRAVEL POUCH", "REGULAR SHOULDER BAG", "CROSS SLING BAG", "SHOULDER BAG", "POUCH", "TABLET SHOULDER BAG"], "c": ["BAGS"], "x": []}, {"t": ["TAS PINGGANG", "WAIST BAG", "WAISTBAG", "TAS DADA", "CHEST BAG", "TAS PAHA"], "m": ["WAIST BAG", "LEG PACK", "LEGPACK", "CHEST PACK"], "c": ["BAGS"], "x": []}, {"t": ["TAS JINJING", "TOTE BAG", "TOTEBAG", "TAS BELANJA", "SHOPPING BAG", "HANDBAG"], "m": ["TOTE BAG", "SHOPPING BAG", "HAND BAG", "REGULER HAND BAG"], "c": ["BAGS"], "x": []}, {"t": ["TAS TRAVEL", "TAS MUDIK", "DUFFLE", "KOPER", "LUGGAGE"], "m": ["DUFFLE", "REGULAR DUFFLE", "LUGGAGE", "TRAVEL BACKPACK"], "c": ["BAGS"], "x": []}, {"t": ["TAS MOTOR", "TAS TANGKI", "SIDE BAG", "TAIL BAG", "HANDLEBAR BAG"], "m": ["MOTORCYCLE BAG", "SIDE BAGS", "HANDLEBAR BAG", "TANK"], "c": ["BAGS"], "x": []}, {"t": ["SARUNG LAPTOP", "SLEEVE LAPTOP", "POUCH KABEL", "TEMPAT HP", "DOPP KIT", "TAS KOSMETIK", "TAS BEKAL", "KOTAK MAKAN"], "m": ["CASES", "LAPTOP SLEEVE CASE", "HP CASE", "DIGITAL POUCH", "DOPP KIT", "LUNCH BAG"], "c": ["BAGS"], "x": []}, {"t": ["JAS HUJAN TAS", "RAINCOVER", "RAIN COVER", "COVER BAG", "COVERBAG", "PELINDUNG TAS"], "m": ["BAG COVER", "COVERBAG", "COVER BAG"], "c": ["EQUIPMENT", "BAGS"], "x": []}, {"t": ["TOPI RIMBA", "JUNGLE HAT", "BOONIE", "BOONIE HAT", "TOPI GUNUNG", "TOPI SAFARI", "TOPI HUTAN"], "m": ["RIMBA", "JUNGLE", "BOONIE", "INFANTRY", "SAFARI", "ACTIVE HATS"], "c": ["HATS"], "x": []}, {"t": ["TOPI BUCKET", "BUCKET HAT", "TOPI PANCING", "TOPI MANCING"], "m": ["BUCKET", "FASHION HATS", "REVERSIBLE"], "c": ["HATS"], "x": []}, {"t": ["TOPI KUPLUK", "KUPLUK", "BEANIE", "BEANIES", "TOPI RAJUT"], "m": ["BEANIES", "REGULAR BEANIES", "KNITTED"], "c": ["HEADWEAR"], "x": []}, {"t": ["TOPI BASEBALL", "TOPI JARING", "TOPI TRUCKER", "TOPI LARI", "TOPI", "CAP", "CAPS"], "m": ["CAPS", "FASHION CAPS", "ACTIVE CAPS", "HATS"], "c": ["HEADWEAR"], "x": []}, {"t": ["BAFF", "BUFF", "SLAYER", "BANDANA", "MASKER MOTOR", "BALACLAVA", "SYAL", "SCARF", "PENUTUP LEHER"], "m": ["BANDANA", "MULTIFUNCTION BANDANA", "BALACLAVA", "SCARF"], "c": ["HEADWEAR"], "x": []}, {"t": ["JILBAB", "KERUDUNG", "HIJAB", "PASHMINA"], "m": ["HIJAB", "REGULAR HIJAB", "PASHMINA"], "c": ["HEADWEAR"], "x": []}, {"t": ["SEPATU GUNUNG", "SEPATU HIKING", "SEPATU TREKKING", "SEPATU BOOTS", "BOOTS"], "m": ["MID CUT BOOTS", "MID CUT SHOES", "BOOTS", "HIKING", "TRAIL"], "c": ["SHOES", "BOOTS"], "x": []}, {"t": ["SEPATU LARI", "SEPATU HARIAN", "SEPATU CASUAL", "SEPATU SNEAKER", "SNEAKERS", "SEPATU"], "m": ["SHOES", "LOW CUT SHOES", "MID CUT SHOES", "BOOTS"], "c": ["FOOTWEAR"], "x": []}, {"t": ["SENDAL JEPIT", "SANDAL JEPIT", "JEPIT"], "m": ["PINCH STRAP", "TOE SANDAL"], "c": ["SANDAL"], "x": []}, {"t": ["SENDAL GUNUNG", "SANDAL GUNUNG", "SENDAL TALI", "SANDAL TALI", "SENDAL", "SANDAL", "SLOP", "SELOP"], "m": ["SANDAL", "ROLL STRAP", "PINCH STRAP", "TOE SANDAL", "SLIP ON"], "c": ["FOOTWEAR"], "x": []}, {"t": ["KAOS KAKI", "KAUS KAKI", "SOCK", "SOCKS"], "m": ["SOCK", "MID CUT SOCK", "LOW CUT SOCK"], "c": ["FOOTWEAR"], "x": []}, {"t": ["GAITER", "PELINDUNG KAKI"], "m": ["GAITER"], "c": ["FOOTWEAR"], "x": []}, {"t": ["JAM TANGAN", "JAM DIGITAL", "JAM ANALOG", "ARLOJI", "SMARTWATCH", "STRAP JAM", "TALI JAM"], "m": ["WATCHES", "DIGITAL", "ANALOG", "BANDS"], "c": ["ACCESSORIES"], "x": []}, {"t": ["KACAMATA", "KACAMATA HITAM", "KACAMATA OLAHRAGA", "SUNGLASSES"], "m": ["SUNGLASSES", "CASUAL GLASSES", "SPORT GLASSES"], "c": ["ACCESSORIES"], "x": []}, {"t": ["DOMPET KARTU", "CARD HOLDER", "CARDHOLDER"], "m": ["CARD HOLDER WALLET", "CARD HOLDER"], "c": ["WALLET"], "x": []}, {"t": ["DOMPET LIPAT", "DOMPET", "WALLET"], "m": ["WALLET", "CARD HOLDER WALLET"], "c": ["ACCESSORIES"], "x": []}, {"t": ["IKAT PINGGANG", "SABUK", "GESPER", "BELT"], "m": ["BELTS", "RING BELT", "CLIP BELT", "PIN BELT"], "c": ["ACCESSORIES"], "x": []}, {"t": ["GANTUNGAN KUNCI", "KEYCHAIN", "CARABINER", "BAG CHARM", "PIN", "GELANG", "MANSET"], "m": ["KEYCHAIN", "CHAIN ACCESSORIES", "BAG CHARM", "BRACELET", "PIN", "MANSET", "JEWELRY"], "c": ["ACCESSORIES"], "x": []}, {"t": ["SARUNG TANGAN MOTOR", "SARUNG TANGAN GUNUNG", "SARUNG TANGAN", "GLOVES"], "m": ["GLOVES", "FULL GLOVES", "HALF-GLOVES", "MITTEN GLOVES"], "c": ["EQUIPMENT"], "x": []}, {"t": ["TENDA CAMPING", "TENDA GUNUNG", "TENDA", "FOOTPRINT"], "m": ["TENTS", "CAMPING TENT", "BACKPACKING TENT", "TENT ACCESSORIES", "FOOTPRINT"], "c": ["EQUIPMENT"], "x": []}, {"t": ["SLEEPING BAG", "KANTONG TIDUR", "SB", "SELIMUT CAMPING", "MATRAS", "MATTRESS", "PAD"], "m": ["SLEEPING BAG", "SLEEPING ACCS", "BLANKET", "MAT & COT", "MATTRESS", "REGULAR PAD"], "c": ["EQUIPMENT"], "x": []}, {"t": ["KURSI LIPAT", "KURSI CAMPING", "BANGKU LIPAT", "STOOL", "CHAIR"], "m": ["CHAIR", "STOOL"], "c": ["EQUIPMENT"], "x": []}, {"t": ["SENTER", "HEADLAMP", "SENTER KEPALA", "LAMPU CAMPING", "LAMPU TENDA"], "m": ["LIGHTING EQUIPMENT", "HEAD LAMP", "TORCH"], "c": ["EQUIPMENT"], "x": []}, {"t": ["TONGKAT GUNUNG", "TRACKING POLE", "TREKKING POLE", "POLE", "TONGKAT"], "m": ["POLE", "TREKKING POLE"], "c": ["EQUIPMENT"], "x": []}, {"t": ["HANDUK", "TOWEL", "HANDUK CEPAT KERING"], "m": ["TOWEL"], "c": ["EQUIPMENT"], "x": []}, {"t": ["DRY BAG", "STUFF SACK", "KANTONG KERING"], "m": ["STORAGE", "STUFF SACK", "DRY BAG"], "c": ["EQUIPMENT"], "x": []}, {"t": ["ANTI NYAMUK", "OBAT NYAMUK", "PELINDUNG SERANGGA"], "m": ["INSECT PROTECTION"], "c": ["EQUIPMENT"], "x": []}, {"t": ["HITAM", "BLACK"], "m": ["BLK"], "c": ["WARNA"], "x": []}, {"t": ["PUTIH", "WHITE"], "m": ["WHT", "OWH"], "c": ["WARNA"], "x": []}, {"t": ["ABU", "ABU-ABU", "ABU ABU", "GREY", "GRAY"], "m": ["GRY", "DGR", "LGE"], "c": ["WARNA"], "x": []}, {"t": ["HIJAU ARMY", "ARMY", "OLIVE", "ZAITUN"], "m": ["OLI", "DAO"], "c": ["WARNA"], "x": []}, {"t": ["HIJAU", "GREEN"], "m": ["GRE", "OLI", "DGN", "DAO", "MIN", "TOS"], "c": ["WARNA"], "x": []}, {"t": ["COKLAT", "COKELAT", "BROWN"], "m": ["BRW", "DBR", "KHK", "TAN"], "c": ["WARNA"], "x": []}, {"t": ["KHAKI", "KAKI"], "m": ["KHK", "TAN"], "c": ["WARNA"], "x": []}, {"t": ["BIRU DONGKER", "DONGKER", "NAVY"], "m": ["NAV"], "c": ["WARNA"], "x": []}, {"t": ["BIRU", "BLUE"], "m": ["BLU", "LBL", "NAV"], "c": ["WARNA"], "x": []}, {"t": ["MERAH MARUN", "MARUN", "MAROON"], "m": ["MAR"], "c": ["WARNA"], "x": []}, {"t": ["MERAH", "RED"], "m": ["RED", "MAR"], "c": ["WARNA"], "x": []}, {"t": ["KUNING", "YELLOW"], "m": ["YEL"], "c": ["WARNA"], "x": []}, {"t": ["KREM", "CREAM", "BEIGE"], "m": ["CRE", "BEI"], "c": ["WARNA"], "x": []}, {"t": ["ORANYE", "ORANGE", "OREN"], "m": ["ORA", "TER"], "c": ["WARNA"], "x": []}, {"t": ["PINK", "MERAH MUDA"], "m": ["PNK", "DPI"], "c": ["WARNA"], "x": []}, {"t": ["UNGU", "PURPLE", "LILAC"], "m": ["PUR", "LIL"], "c": ["WARNA"], "x": []}];
+ let tagProdukMap = {};
+ const FALLBACK_TAG_PRODUK_MAP = {"910011194|CRE": "T-Shirt (short sleeves)", "910010294|NAV": "T-Shirt (short sleeves)", "910008536|BRW": "T-Shirt (short sleeves)", "910004976|BLK": "T-Shirt (short sleeves)", "910007273|OLI": "T-Shirt (short sleeves)", "910011519|BLK": "T-Shirt (long sleeves)", "910006757|BLK": "Polo shirt (short sleeves)", "910008063|BLK": "Active Hats, RIMBA", "910009528|OLI": "Active Hats, RIMBA", "910011550|NAV": "Bucket Hat", "910011257|CRE": "Bucket Hat"};
  let activeCrossPromoRules = [];
  let dynamicPromoOptionsCache = [];
  let hasAppliedDeepLink = false;
@@ -713,6 +750,8 @@
  const mmSelected = { 1: null, 2: null };
 
  document.addEventListener('DOMContentLoaded', function() {
+ tagProdukMap = FALLBACK_TAG_PRODUK_MAP;
+ compileSynonymRules(FALLBACK_SYNONYM_RULES);
  restoreCart();
  updateHeaderModeUI();
  renderLoadingSkeleton();
@@ -876,6 +915,7 @@
  document.getElementById('modalAdminPosterBtnWrap').classList.toggle('hidden', !isAdminViewActive());
  document.getElementById('modalCustomerActions').classList.toggle('hidden', isAdminViewActive());
  document.getElementById('modalSizeHelpWrap').classList.toggle('hidden', isAdminViewActive());
+ updateModalDeletePhotoUI(currentModalItem);
  renderModalAdminExtras(currentModalItem, currentModalSku);
  if (isAdminViewActive()) loadModalSkus(currentModalItem);
  }
@@ -967,7 +1007,7 @@
  function searchMixMatch(slot) {
  const input = document.getElementById('mmSearch' + slot);
  const box = document.getElementById('mmSuggest' + slot);
- const q = input.value.trim().toLowerCase();
+ const q = input.value.trim();
 
  if (!q) {
  box.classList.add('hidden');
@@ -975,10 +1015,16 @@
  return;
  }
 
- const matches = allItems.filter(function(it) {
- const hay = (it.generic + ' ' + it.name + ' ' + it.defaultSkuName + ' ' + it.color).toLowerCase();
- return hay.indexOf(q) !== -1;
- }).slice(0, 8);
+ const mmPlan = parseSearchPlan(q);
+ const matches = allItems
+  .map(function(it) { return { it: it, sc: scoreItemForSearch(it, mmPlan) }; })
+  .filter(function(x) { return x.sc > 0; })
+  .sort(function(a, b) {
+   if (b.sc !== a.sc) return b.sc - a.sc;
+   return a.it.name.localeCompare(b.it.name);
+  })
+  .slice(0, 8)
+  .map(function(x) { return x.it; });
 
  if (matches.length === 0) {
  box.innerHTML = '<div class="p-2.5 text-xs text-slate-400">Produk tidak ditemukan di katalog.</div>';
@@ -1895,6 +1941,9 @@ function downloadSinglePoster() {
  discountCapMap = (res.discountCaps && typeof res.discountCaps === 'object') ? res.discountCaps : {};
  bogoKeySet = new Set(Array.isArray(res.bogoKeys) ? res.bogoKeys : []);
  sheetKeysMap = (res.sheetKeysMap && typeof res.sheetKeysMap === 'object') ? res.sheetKeysMap : {};
+ synonymRules = Array.isArray(res.synonymRules) ? res.synonymRules : FALLBACK_SYNONYM_RULES;
+ tagProdukMap = (res.tagProdukMap && typeof res.tagProdukMap === 'object') ? res.tagProdukMap : FALLBACK_TAG_PRODUK_MAP;
+ compileSynonymRules(synonymRules);
  rebuildSheetKeySets();
  if (Array.isArray(res.promoRules)) {
  allPromoRules = res.promoRules;
@@ -2153,9 +2202,11 @@ function downloadSinglePoster() {
  }
 
  function applyFiltersAndRender(resetPage) {
- const q = document.getElementById('searchInput').value.trim().toLowerCase();
+ const q = document.getElementById('searchInput').value.trim();
+ const searchPlan = q ? parseSearchPlan(q) : null;
  const hasFilter = Boolean(q || selectedMcLv3 || selectedMcLv4 || selectedClass || selectedPhoto !== 'ALL' || activePromoFilter !== 'ALL');
  document.getElementById('btnResetFilters').classList.toggle('hidden', !hasFilter);
+ updateSearchSynonymHint(searchPlan);
 
  filteredItems = allItems.filter(function(it) {
  const itLv3 = (it.sohLv3 || it.catLv3 || 'LAINNYA').toUpperCase();
@@ -2179,11 +2230,12 @@ function downloadSinglePoster() {
  if (selectedClass && it.productClass !== selectedClass) return false;
  if (selectedPhoto === 'WITH' && !it.hasPhoto) return false;
  if (selectedPhoto === 'WITHOUT' && it.hasPhoto) return false;
- if (q) {
- const crossNames = hasCross ? it.crossPromoBadges.map(function(b) { return b.name; }).join(' ') : '';
- const memName = it.memberDisc ? (it.memberDisc.name + ' ' + it.memberDisc.badgeLabel) : '';
- const hay = (it.name + ' ' + it.generic + ' ' + it.color + ' ' + itLv3 + ' ' + itLv4 + ' ' + it.productClass + ' ' + it.promoLabel + ' ' + (it.promoSourceLabel || '') + ' ' + crossNames + ' ' + memName).toLowerCase();
- if (hay.indexOf(q) === -1) return false;
+ if (searchPlan) {
+ const sScore = scoreItemForSearch(it, searchPlan);
+ if (sScore <= 0) return false;
+ it._searchScore = sScore;
+ } else {
+ it._searchScore = 0;
  }
  return true;
  });
@@ -2211,8 +2263,11 @@ function downloadSinglePoster() {
  } else if (selectedSort === 'NAME_ASC') {
  filteredItems.sort(function(a, b) { return a.name.localeCompare(b.name); });
  } else {
- // DEFAULT (Rekomendasi): Foto dulu -> Prioritas Promo (termasuk BOGO & Item ke-2) -> Nama A-Z
+ // DEFAULT (Rekomendasi): Skor relevansi pencarian dulu (bila mencari) -> Foto dulu -> Prioritas Promo -> Nama A-Z
  filteredItems.sort(function(a, b) {
+ if (searchPlan && (b._searchScore || 0) !== (a._searchScore || 0)) {
+  return (b._searchScore || 0) - (a._searchScore || 0);
+ }
  if (b.hasPhoto !== a.hasPhoto) return b.hasPhoto ? 1 : -1;
  const ra = getItemPromoSortRank(a);
  const rb = getItemPromoSortRank(b);
@@ -2242,6 +2297,8 @@ function downloadSinglePoster() {
  if (filteredItems.length === 0) {
  grid.innerHTML = '';
  empty.classList.remove('hidden');
+ const eqEl = document.getElementById('emptyQuickSuggestions');
+ if (eqEl) eqEl.classList.toggle('hidden', !document.getElementById('searchInput').value.trim());
  pagBar.classList.add('hidden');
  return;
  }
@@ -3336,6 +3393,11 @@ function recomputeEffectivePromos(opts) {
  it.crossPromoBadges = badges;
  }
 
+ // Bersihkan cache haystack pencarian karena label promo / member bisa berubah
+ for (let i = 0; i < allItems.length; i++) {
+  invalidateItemSearchCache(allItems[i]);
+ }
+
  // Perbarui opsi Filter Promo dinamis; reset otomatis jika filter terpilih sudah kosong/nonaktif
  const validOpts = getDynamicPromoFilterOptions();
  let filterAutoReset = false;
@@ -3439,14 +3501,28 @@ function startPromoAutomation() {
  const incomingCaps = (res.discountCaps && typeof res.discountCaps === 'object') ? res.discountCaps : {};
  const incomingBogo = Array.isArray(res.bogoKeys) ? res.bogoKeys : [];
  const incomingSheets = (res.sheetKeysMap && typeof res.sheetKeysMap === 'object') ? res.sheetKeysMap : {};
- const incomingSig = res.promoSignature || JSON.stringify({ r: res.promoRules, c: incomingCaps, b: incomingBogo, s: incomingSheets });
+ const incomingSyns = Array.isArray(res.synonymRules) ? res.synonymRules : synonymRules;
+ const incomingTags = (res.tagProdukMap && typeof res.tagProdukMap === 'object') ? res.tagProdukMap : tagProdukMap;
+ const incomingSig = res.promoSignature || JSON.stringify({ r: res.promoRules, c: incomingCaps, b: incomingBogo, s: incomingSheets, y: incomingSyns, g: incomingTags });
  if (incomingSig !== currentPromoSignature) {
+ const synChanged = JSON.stringify(incomingSyns) !== JSON.stringify(synonymRules);
+ const tagChanged = JSON.stringify(incomingTags) !== JSON.stringify(tagProdukMap);
+ const promoChanged = JSON.stringify(res.promoRules) !== JSON.stringify(allPromoRules)
+  || JSON.stringify(incomingCaps) !== JSON.stringify(discountCapMap)
+  || JSON.stringify(incomingBogo) !== JSON.stringify(Array.from(bogoKeySet))
+  || JSON.stringify(incomingSheets) !== JSON.stringify(sheetKeysMap);
  allPromoRules = res.promoRules;
  discountCapMap = incomingCaps;
  bogoKeySet = new Set(incomingBogo);
  sheetKeysMap = incomingSheets;
+ synonymRules = incomingSyns;
+ tagProdukMap = incomingTags;
+ compileSynonymRules(synonymRules);
  currentPromoSignature = incomingSig;
- recomputeEffectivePromos({ resetPage: false, notifyReason: 'Promo katalog diperbarui otomatis!' });
+ const msg = promoChanged
+  ? 'Promo katalog diperbarui otomatis!'
+  : ((synChanged || tagChanged) ? 'Kamus sinonim & tag produk diperbarui!' : '');
+ recomputeEffectivePromos({ resetPage: false, notifyReason: msg });
  }
  }
  })
@@ -3455,7 +3531,7 @@ function startPromoAutomation() {
  const msg = err && err.message ? err.message : String(err);
  if (!hasLoggedSyncMismatch && msg.indexOf('Unknown action') !== -1) {
  hasLoggedSyncMismatch = true;
- console.warn('[Katalog ' + FRONTEND_VERSION + '] Backend Apps Script belum mendukung getPromoSyncState. Pastikan Code_gs_V20 sudah di-deploy pada URL /exec yang sama.');
+ console.warn('[Katalog ' + FRONTEND_VERSION + '] Backend Apps Script belum mendukung getPromoSyncState. Pastikan Code_gs_V22 sudah di-deploy pada URL /exec yang sama.');
  }
  });
  }
@@ -3566,6 +3642,7 @@ function startPromoAutomation() {
  } else {
  uploadSec.classList.add('hidden');
  }
+ updateModalDeletePhotoUI(item);
 
  document.getElementById('modalCategory').textContent = (item.sohLv3 || item.catLv3) + ' • ' + (item.sohLv4 || item.catLv4);
  document.getElementById('modalName').textContent = item.name;
@@ -3852,6 +3929,7 @@ function closeProductModal() {
  document.getElementById('modalAdminPosterBtnWrap').classList.add('hidden');
  document.getElementById('modalCustomerActions').classList.remove('hidden');
  document.getElementById('modalSizeHelpWrap').classList.remove('hidden');
+ updateModalDeletePhotoUI(null);
  }
  showToast('Kembali ke tampilan Customer.');
  }
@@ -3948,6 +4026,7 @@ function closeProductModal() {
  document.getElementById('uploadPreviewWrap').classList.add('hidden');
  document.getElementById('photoFileInput').value = '';
  pendingUploadBase64 = '';
+ updateModalDeletePhotoUI(currentModalItem);
  renderGrid();
  updateAdminStatsBar();
  showToast('Foto berhasil disimpan ke sheet MASTER FOTO!');
@@ -3958,6 +4037,110 @@ function closeProductModal() {
  btn.textContent = 'Simpan Foto ke Sheet MASTER FOTO';
  showToast('Gagal upload: ' + (err.message || err));
  });
+ }
+
+
+ function updateModalDeletePhotoUI(item) {
+ const wrap = document.getElementById('modalDeletePhotoWrap');
+ const openBtn = document.getElementById('btnOpenDeletePhoto');
+ const confirmBox = document.getElementById('deletePhotoConfirmBox');
+ const confirmBtn = document.getElementById('btnConfirmDeletePhoto');
+ const cancelBtn = document.getElementById('btnCancelDeletePhoto');
+ if (!wrap) return;
+
+ const canDelete = Boolean(isAdminViewActive() && item && item.hasPhoto);
+ wrap.classList.toggle('hidden', !canDelete);
+ if (openBtn) openBtn.classList.remove('hidden');
+ if (confirmBox) confirmBox.classList.add('hidden');
+ if (confirmBtn) {
+  confirmBtn.disabled = false;
+  confirmBtn.textContent = 'Ya, Hapus Foto';
+ }
+ if (cancelBtn) cancelBtn.disabled = false;
+ }
+
+ function toggleDeletePhotoConfirm(show) {
+ if (!isAdminViewActive() || !currentModalItem || !currentModalItem.hasPhoto) return;
+ const openBtn = document.getElementById('btnOpenDeletePhoto');
+ const confirmBox = document.getElementById('deletePhotoConfirmBox');
+ const confirmText = document.getElementById('deletePhotoConfirmText');
+ if (!openBtn || !confirmBox || !confirmText) return;
+
+ if (show) {
+  confirmText.textContent = 'Hapus foto ' + currentModalItem.name + ' (' + currentModalItem.color + ')? Status akan kembali ke Belum Berfoto dan dicatat di LOG HAPUS FOTO atas nama ' + adminSession.nama + '.';
+  openBtn.classList.add('hidden');
+  confirmBox.classList.remove('hidden');
+ } else {
+  confirmBox.classList.add('hidden');
+  openBtn.classList.remove('hidden');
+ }
+ }
+
+ function confirmDeleteProductPhoto() {
+ if (!isAdminViewActive() || !currentModalItem || !currentModalItem.hasPhoto) return;
+ const confirmBtn = document.getElementById('btnConfirmDeletePhoto');
+ const cancelBtn = document.getElementById('btnCancelDeletePhoto');
+ if (confirmBtn) {
+  confirmBtn.disabled = true;
+  confirmBtn.textContent = 'Menghapus...';
+ }
+ if (cancelBtn) cancelBtn.disabled = true;
+
+ const payload = {
+  generic: currentModalItem.generic,
+  name: currentModalItem.name,
+  color: currentModalItem.color,
+  nik: adminSession.nik,
+  deletedBy: adminSession.nama
+ };
+
+ callBackend('deleteProductPhoto', payload)
+  .then(function(res) {
+   if (!res || !res.success) {
+    throw new Error((res && res.message) || 'Gagal menghapus foto.');
+   }
+   const delKey = res.key || currentModalItem.key;
+   delete photoCache[delKey];
+   photoFetching.delete(delKey);
+
+   const target = allItems.find(function(x) { return x.key === delKey; });
+   if (target) {
+    target.hasPhoto = false;
+    target.uploadedBy = '';
+   }
+   if (currentModalItem && currentModalItem.key === delKey) {
+    currentModalItem.hasPhoto = false;
+    currentModalItem.uploadedBy = '';
+    renderModalPhoto(currentModalItem);
+    document.getElementById('modalUploadedBy').textContent = '';
+    document.getElementById('uploadPreviewWrap').classList.add('hidden');
+    document.getElementById('photoFileInput').value = '';
+    document.getElementById('uploadSizeInfo').textContent = '';
+    pendingUploadBase64 = '';
+    updateModalDeletePhotoUI(currentModalItem);
+   }
+   applyFiltersAndRender(false);
+   updateAdminStatsBar();
+   showToast(res.alreadyGone
+    ? (res.message || 'Foto sudah tidak ada, tampilan disinkronkan.')
+    : ('Foto dihapus & dicatat di LOG HAPUS FOTO oleh ' + (res.deletedBy || adminSession.nama) + '.'));
+  })
+  .catch(function(err) {
+   if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Ya, Hapus Foto';
+   }
+   if (cancelBtn) cancelBtn.disabled = false;
+   showToast('Gagal hapus foto: ' + (err && err.message ? err.message : err));
+  });
+ }
+
+ function applyQuickSearchTerm(term) {
+ const inp = document.getElementById('searchInput');
+ if (!inp) return;
+ inp.value = term;
+ handleFilterChange();
+ window.scrollTo({ top: 0, behavior: 'smooth' });
  }
 
  // ================= KERANJANG, MEMBER TOGGLE & KALKULASI PROMO =================
@@ -3984,6 +4167,7 @@ function closeProductModal() {
 
  function toggleEigerMember() {
  isEigerMember = !isEigerMember;
+ for (let i = 0; i < allItems.length; i++) invalidateItemSearchCache(allItems[i]);
  saveCart();
  updateHeaderMemberPill();
  applyFiltersAndRender(false);
@@ -4614,7 +4798,9 @@ function renderCart() {
  }).length;
  const metaEl = document.getElementById('adminActivePromoMeta');
  const activeRuleCount = (allPromoRules || []).length;
- metaEl.textContent = 'Promo Aktif: ' + activeRuleCount + (sheetCount > 0 ? (' • ' + sheetCount + ' tab') : '');
+ const synCount = compiledSynonymRules.length;
+ const tagCount = Object.keys(tagProdukMap || {}).length;
+ metaEl.textContent = 'Promo: ' + activeRuleCount + (sheetCount > 0 ? (' • ' + sheetCount + ' tab') : '') + (synCount > 0 ? (' • Sinonim: ' + synCount) : '') + (tagCount > 0 ? (' • Tag: ' + tagCount) : '');
 
  const btn = document.getElementById('btnAdminNoPhoto');
  if (selectedPhoto === 'WITHOUT') {
@@ -4743,7 +4929,314 @@ function renderCart() {
  return 'Rp ' + Math.round(num || 0).toLocaleString('id-ID');
  }
 
- function escapeHtml(str) {
+ // ================= KAMUS SINONIM & PENCARIAN CERDAS (V21) =================
+function normalizeSearchText(str) {
+ return String(str || '')
+  .toLowerCase()
+  .replace(/[’'"]/g, ' ')
+  .replace(/[^a-z0-9/]+/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+}
+
+function escapeRegexChars(str) {
+ return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildTokenBoundaryRegex(normToken) {
+ const esc = escapeRegexChars(normToken);
+ return new RegExp('(?:^|\\s|/)' + esc + '(?:$|\\s|/)', 'i');
+}
+
+function compileSynonymRules(rawList) {
+ const src = Array.isArray(rawList) ? rawList : FALLBACK_SYNONYM_RULES;
+ const compiled = [];
+ for (let i = 0; i < src.length; i++) {
+  const r = src[i];
+  if (!r || !Array.isArray(r.t) || !Array.isArray(r.m)) continue;
+  const triggers = [];
+  for (let j = 0; j < r.t.length; j++) {
+   const rawT = String(r.t[j] || '').trim().toLowerCase();
+   if (!rawT || rawT.indexOf('(kol. a)') !== -1 || rawT.indexOf('(kol. b)') !== -1 || rawT.indexOf('(kol. c)') !== -1 || rawT.indexOf('(kol. d)') !== -1 || rawT === 'auto-sync otomatis' || rawT === 'catatan') continue;
+   const nt = normalizeSearchText(r.t[j]);
+   if (!nt) continue;
+   triggers.push({
+    raw: String(r.t[j]).trim(),
+    norm: nt,
+    noSpace: nt.replace(/[\s/]+/g, ''),
+    re: buildTokenBoundaryRegex(nt),
+    len: nt.length
+   });
+  }
+  const matches = [];
+  for (let j = 0; j < r.m.length; j++) {
+   const nm = normalizeSearchText(r.m[j]);
+   if (!nm) continue;
+   matches.push({
+    raw: String(r.m[j]).trim(),
+    norm: nm,
+    noSpace: nm.replace(/[\s/]+/g, ''),
+    re: nm.indexOf(' ') === -1 ? buildTokenBoundaryRegex(nm) : null,
+    isShort: nm.length <= 4 && nm.indexOf(' ') === -1
+   });
+  }
+  const cats = Array.isArray(r.c) ? r.c.map(function(c) { return normalizeSearchText(c); }).filter(Boolean) : [];
+  const excludes = Array.isArray(r.x) ? r.x.map(function(x) {
+   const nx = normalizeSearchText(x);
+   return { norm: nx, re: nx.length <= 5 && nx.indexOf(' ') === -1 ? buildTokenBoundaryRegex(nx) : null };
+  }).filter(function(e) { return Boolean(e.norm); }) : [];
+
+  if (triggers.length > 0 && matches.length > 0) {
+   compiled.push({
+    triggers: triggers,
+    matches: matches,
+    cats: cats,
+    excludes: excludes,
+    isColorRule: cats.indexOf('warna') !== -1
+   });
+  }
+ }
+ compiledSynonymRules = compiled;
+}
+
+function getItemVisualTagRaw(it) {
+ if (!it || !tagProdukMap) return '';
+ if (Object.prototype.hasOwnProperty.call(tagProdukMap, it.key)) return String(tagProdukMap[it.key] || '');
+ if (Object.prototype.hasOwnProperty.call(tagProdukMap, it.generic)) return String(tagProdukMap[it.generic] || '');
+ return '';
+}
+
+function getItemSearchFields(it) {
+ if (it._sFields) return it._sFields;
+ const crossNames = (it.crossPromoBadges && it.crossPromoBadges.length > 0)
+  ? it.crossPromoBadges.map(function(b) { return b.name; }).join(' ')
+  : '';
+ const memName = it.memberDisc ? (it.memberDisc.name + ' ' + it.memberDisc.badgeLabel) : '';
+ const sizeTokens = Array.isArray(it.sizeSkus) && it.sizeSkus.length > 0
+  ? it.sizeSkus.map(function(sk) { return sk.size; }).join(' ')
+  : String(it.sizes || '');
+
+ const rawTag = getItemVisualTagRaw(it);
+ const tagList = rawTag
+  ? rawTag.split(',').map(function(t) { return normalizeSearchText(t); }).filter(Boolean)
+  : [];
+ const tagNorm = tagList.join(' ');
+ const tagNoSpace = tagNorm.replace(/[\s/]+/g, '');
+
+ const nameNorm = normalizeSearchText(it.name);
+ const skuNorm = normalizeSearchText(it.defaultSkuName || '');
+ const colNorm = normalizeSearchText(it.color);
+ const lv3Norm = normalizeSearchText(it.sohLv3 || '');
+ const lv4Norm = normalizeSearchText(it.sohLv4 || '');
+ const cat3Norm = normalizeSearchText(it.catLv3 || '');
+ const cat4Norm = normalizeSearchText(it.catLv4 || '');
+ const clsNorm = normalizeSearchText(it.productClass || '');
+ const genNorm = normalizeSearchText(it.generic || '');
+ const szNorm = normalizeSearchText(sizeTokens);
+ const promoNorm = normalizeSearchText((it.promoLabel || '') + ' ' + (it.promoSourceLabel || '') + ' ' + crossNames + ' ' + memName);
+
+ const fullHay = [nameNorm, genNorm, colNorm, lv3Norm, lv4Norm, cat3Norm, cat4Norm, tagNorm, clsNorm, szNorm, promoNorm].filter(Boolean).join(' ');
+ const catSet = new Set([lv3Norm, lv4Norm, cat3Norm, cat4Norm, clsNorm].concat(tagList).filter(Boolean));
+
+ it._sFields = {
+  nameNorm: nameNorm,
+  nameNoSpace: nameNorm.replace(/[\s/]+/g, ''),
+  skuNorm: skuNorm,
+  colNorm: colNorm,
+  lv3Norm: lv3Norm,
+  lv4Norm: lv4Norm,
+  cat3Norm: cat3Norm,
+  cat4Norm: cat4Norm,
+  tagNorm: tagNorm,
+  tagNoSpace: tagNoSpace,
+  tagList: tagList,
+  clsNorm: clsNorm,
+  genNorm: genNorm,
+  szNorm: szNorm,
+  promoNorm: promoNorm,
+  fullHay: fullHay,
+  fullNoSpace: fullHay.replace(/[\s/]+/g, ''),
+  catSet: catSet
+ };
+ return it._sFields;
+}
+
+function invalidateItemSearchCache(it) {
+ if (it) it._sFields = null;
+}
+
+function testNormToken(text, textNoSpace, tok) {
+ if (!text) return false;
+ if (tok.re) return tok.re.test(text);
+ if (text.indexOf(tok.norm) !== -1) return true;
+ if (tok.noSpace && tok.noSpace.length >= 6 && textNoSpace && textNoSpace.indexOf(tok.noSpace) !== -1) return true;
+ return false;
+}
+
+function matchItemAgainstSynRule(sf, rule) {
+ // 1. Aturan Warna (C = WARNA): cocokkan kode warna persis saja (cegah 'RED' cocok 'TIERED' atau 'TAN' cocok 'STAND')
+ if (rule.isColorRule) {
+  for (let i = 0; i < rule.matches.length; i++) {
+   if (sf.colNorm === rule.matches[i].norm) return 20;
+  }
+  return 0;
+ }
+
+ // 2. Cek Wajib Kategori (C)
+ if (rule.cats.length > 0) {
+  let catOk = false;
+  for (let i = 0; i < rule.cats.length; i++) {
+   if (sf.catSet.has(rule.cats[i])) {
+    catOk = true;
+    break;
+   }
+  }
+  if (!catOk) return 0;
+ }
+
+ // 3. Cek Kecualikan (D) — mencakup Nama, PrdTyp Desc (catLv4), MC LV 4, dan Tag Visual (TAG PRODUK)
+ for (let i = 0; i < rule.excludes.length; i++) {
+  const ex = rule.excludes[i];
+  if (ex.re) {
+   if (ex.re.test(sf.nameNorm) || ex.re.test(sf.cat4Norm) || ex.re.test(sf.lv4Norm) || (sf.tagNorm && ex.re.test(sf.tagNorm))) return 0;
+  } else if (sf.nameNorm.indexOf(ex.norm) !== -1 || sf.cat4Norm.indexOf(ex.norm) !== -1 || sf.lv4Norm.indexOf(ex.norm) !== -1 || (sf.tagNorm && sf.tagNorm.indexOf(ex.norm) !== -1)) {
+   return 0;
+  }
+ }
+
+ // 4. Cek Cocokkan Kata / Tipe (B) — urutan depan Kol. B prioritas lebih tinggi; Tag/PrdTyp Desc exact unggul tipis atas nama pada posisi yang sama!
+ let bestScore = 0;
+ for (let i = 0; i < rule.matches.length; i++) {
+  const m = rule.matches[i];
+  const base = 88 - Math.min(i, 10) * 2;
+  let sc = 0;
+  if ((sf.tagList && sf.tagList.indexOf(m.norm) !== -1) || sf.cat4Norm === m.norm) {
+   sc = base + 2;
+  } else if (sf.lv4Norm === m.norm) {
+   sc = base + 1;
+  } else if (testNormToken(sf.nameNorm, sf.nameNoSpace, m) || (sf.tagNorm && testNormToken(sf.tagNorm, sf.tagNoSpace, m))) {
+   sc = base;
+  } else if (!m.isShort && (sf.cat4Norm.indexOf(m.norm) !== -1 || sf.cat3Norm.indexOf(m.norm) !== -1 || sf.lv3Norm === m.norm)) {
+   sc = base - 1;
+  }
+  if (sc > bestScore) bestScore = sc;
+ }
+ return bestScore;
+}
+
+function parseSearchPlan(rawQuery) {
+ const normQ = normalizeSearchText(rawQuery);
+ if (!normQ) return null;
+
+ // Urutkan semua kandidat trigger terpanjang dulu agar frasa panjang ('kaos lengan panjang', 'jas hujan tas') diprioritaskan!
+ const flatTriggers = [];
+ for (let i = 0; i < compiledSynonymRules.length; i++) {
+  const r = compiledSynonymRules[i];
+  for (let j = 0; j < r.triggers.length; j++) {
+   flatTriggers.push({ rule: r, trig: r.triggers[j] });
+  }
+ }
+ flatTriggers.sort(function(a, b) { return b.trig.len - a.trig.len; });
+
+ let remaining = ' ' + normQ + ' ';
+ const matchedRules = [];
+ const usedRuleSet = new Set();
+ const hintLabels = [];
+
+ for (let i = 0; i < flatTriggers.length; i++) {
+  const ft = flatTriggers[i];
+  if (usedRuleSet.has(ft.rule)) continue;
+  const re = new RegExp('(?:^|\\s)' + escapeRegexChars(ft.trig.norm) + '(?:$|\\s)', 'i');
+  if (re.test(remaining)) {
+   remaining = remaining.replace(re, ' ').replace(/\s+/g, ' ');
+   matchedRules.push(ft.rule);
+   usedRuleSet.add(ft.rule);
+   const sampleOut = ft.rule.matches.slice(0, 4).map(function(m) { return m.raw; }).join(' / ');
+   hintLabels.push('"' + ft.trig.raw + '" → ' + sampleOut + (ft.rule.matches.length > 4 ? ' …' : ''));
+  }
+ }
+
+ const leftoverTokens = remaining.trim().split(' ').filter(Boolean);
+ return {
+  normQ: normQ,
+  noSpaceQ: normQ.replace(/[\s/]+/g, ''),
+  matchedRules: matchedRules,
+  leftoverTokens: leftoverTokens,
+  hintLabels: hintLabels
+ };
+}
+
+function scoreItemForSearch(it, plan) {
+ if (!plan) return 1;
+ const sf = getItemSearchFields(it);
+
+ // 1. Cocok langsung utuh (exact substring) di nama/kode/PrdTyp Desc/kategori/warna/promo
+ let directScore = 0;
+ if (sf.genNorm.indexOf(plan.normQ) !== -1) directScore = 100;
+ else if (sf.nameNorm.indexOf(plan.normQ) !== -1 || (plan.noSpaceQ.length >= 6 && sf.nameNoSpace.indexOf(plan.noSpaceQ) !== -1)) directScore = 98;
+ else if ((sf.tagNorm && sf.tagNorm.indexOf(plan.normQ) !== -1) || sf.cat4Norm.indexOf(plan.normQ) !== -1 || sf.lv4Norm.indexOf(plan.normQ) !== -1) directScore = 94;
+ else if (sf.fullHay.indexOf(plan.normQ) !== -1) directScore = 88;
+
+ // Jika tidak ada aturan sinonim terpicu, coba juga cocokkan semua kata (AND) di fullHay
+ if (plan.matchedRules.length === 0) {
+  if (directScore > 0) return directScore;
+  const words = plan.normQ.split(' ').filter(Boolean);
+  if (words.length > 1) {
+   const allHit = words.every(function(w) {
+    const re = w.length <= 3 ? buildTokenBoundaryRegex(w) : null;
+    return re ? re.test(sf.fullHay) : (sf.fullHay.indexOf(w) !== -1);
+   });
+   if (allHit) return 70;
+  }
+  return 0;
+ }
+
+ // 2. Evaluasi aturan sinonim + sisa token (contoh: "topi rimba hitam", "sepatu gunung 42")
+ let synTotal = 0;
+ let synOk = true;
+ for (let i = 0; i < plan.matchedRules.length; i++) {
+  const sc = matchItemAgainstSynRule(sf, plan.matchedRules[i]);
+  if (sc <= 0) {
+   synOk = false;
+   break;
+  }
+  synTotal += sc;
+ }
+
+ if (synOk) {
+  let leftoverOk = true;
+  for (let i = 0; i < plan.leftoverTokens.length; i++) {
+   const w = plan.leftoverTokens[i];
+   const isShort = w.length <= 3;
+   const hit = isShort
+    ? (buildTokenBoundaryRegex(w).test(sf.fullHay) || buildTokenBoundaryRegex(w).test(sf.szNorm))
+    : (sf.fullHay.indexOf(w) !== -1 || sf.szNorm.indexOf(w) !== -1);
+   if (!hit) {
+    leftoverOk = false;
+    break;
+   }
+  }
+  if (leftoverOk) {
+   return Math.max(directScore, synTotal);
+  }
+ }
+
+ return directScore;
+}
+
+function updateSearchSynonymHint(plan) {
+ const el = document.getElementById('searchSynonymHint');
+ if (!el) return;
+ if (!plan || !plan.hintLabels || plan.hintLabels.length === 0) {
+  el.classList.add('hidden');
+  el.textContent = '';
+  return;
+ }
+ el.textContent = '🔎 Sinonim aktif: ' + plan.hintLabels.join('  +  ');
+ el.classList.remove('hidden');
+}
+
+function escapeHtml(str) {
  return String(str || '')
  .replace(/&/g, '&amp;')
  .replace(/</g, '&lt;')
